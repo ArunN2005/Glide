@@ -7,7 +7,7 @@ namespace Glide;
 /// <summary>Tests only: talks to the fake AI of tests/fake.mjs and prints what came back and how long it took. Needs no window, mouse or key.</summary>
 static class Trial
 {
-    /// <summary>Reads one JSON step per line: {"next":"text","whole":"text","cancel":ms} {"sketch":"text"} {"craft":"text"} {"hear":ms} {"proven":"goal"} {"meant":"text"} {"wait":ms} {"engine":"groq"} {"close":"note"}.</summary>
+    /// <summary>Reads one JSON step per line: {"next":"text","whole":"text","cancel":ms} {"sketch":"text"} {"craft":"text"} {"hear":ms} {"proven":"goal"} {"meant":"text"} {"judge":"text","busy":true} {"wait":ms} {"engine":"groq"} {"close":"note"}.</summary>
     public static async Task<int> Run()
     {
         if (!Net.Pretending) { Console.WriteLine("needs GLIDE_TEST_SERVER with an address on this PC"); return 2; }
@@ -24,6 +24,7 @@ static class Trial
                 else if (j.Num("hear") is { } h) { ears.UseGroq = brain.UseGroq; if (j.Yes("warm")) await ears.Warm(); await ears.Begin(ct.Token); for (int i = 0; i < h / 20; i++) await ears.Hear(new byte[640], ct.Token); got = await ears.End(ct.Token) is { } t ? "live: " + t : "again: " + await ears.Again(ears.Sound(), ct.Token); }
                 else if (j.Str("proven") is { } g) got = $"{await guard.Proven(g, "done", "x", "y"):0.00}";
                 else if (j.Str("meant") is { } m) got = $"{await guard.ForGlide(m, j.Str("task") ?? ""):0.00}";
+                else if (j.Str("judge") is { } u) got = Meant.Judge(u, new(j.Yes("busy"), j.Yes("busy") ? "play Dark season 1 episode 3" : "")).ToString();
                 else if (j.Str("quick") is { } y) got = $"{await groq.Quick("rules", y, ct.Token)}";
                 else if (j.Num("wait") is { } w) { await Task.Delay((int)w); got = "waited"; }
                 else if (j.Str("engine") is { } e) { brain.UseGroq = e == "groq"; got = "ok"; }

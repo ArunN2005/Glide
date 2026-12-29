@@ -9,8 +9,8 @@ let srv;
 export async function run(c){
   srv??=await start();log.length=0;const f=await fake(c.script),prof=fs.mkdtempSync(path.join(os.tmpdir(),'glide-test-'));
   const br=spawn(chrome,[`--user-data-dir=${prof}`,'--no-first-run','--disable-sync','--disable-search-engine-choice-screen','--disable-features=CalculateNativeWinOcclusion','--disable-backgrounding-occluded-windows','--no-default-browser-check',`--window-size=${c.size||'1000,740'}`,'--window-position=0,0','--new-window',...(c.chrome||[]),...[c.page].flat().map(p=>p.startsWith('http')?p:'http://127.0.0.1:8791/'+p)],{stdio:'ignore'});
-  for(let k=0;k<300&&!log.length;k++)await wait(50);await wait(600);const seen=log.length;const t0=Date.now();
-  const p=spawn(exe,['--scope',c.scope||'Glide test','--window',c.window||'Glide test',...c.args],{env:{...process.env,GLIDE_TEST_SERVER:f.url,GEMINI_API_KEY:'',GROQ_API_KEY:'',...c.env}});let o='';p.stdout.on('data',d=>o+=d);p.stderr.on('data',d=>o+=d);let hung=false;const t=setTimeout(()=>{hung=true;p.kill()},(c.secs||30)*1000);if(c.during)c.during({out:()=>o,fake:f,log});await new Promise(r=>p.on('close',r));clearTimeout(t);await wait(250);
+  for(let k=0;k<300&&!log.length;k++)await wait(50);await wait(600);await c.before?.();const seen=log.length;const t0=Date.now();
+  const p=spawn(c.exe||exe,['--scope',c.scope||'Glide test','--window',c.window||'Glide test',...c.args],{env:{...process.env,GLIDE_TEST_SERVER:f.url,GEMINI_API_KEY:'',GROQ_API_KEY:'',...c.env}});let o='';p.stdout.on('data',d=>o+=d);p.stderr.on('data',d=>o+=d);let hung=false;const t=setTimeout(()=>{hung=true;p.kill()},(c.secs||30)*1000);if(c.during)c.during({out:()=>o,fake:f,log});await new Promise(r=>p.on('close',r));clearTimeout(t);await wait(250);
   const r={o,ms:Date.now()-t0,hung,l:Object.fromEntries(log),log:[...log],f,painted:seen>0};f.close();spawnSync('taskkill',['/pid',String(br.pid),'/T','/F']);await wait(300);try{fs.rmSync(prof,{recursive:true,force:true})}catch{}return r;
 }
 /** T: [name, case, check]. A check returns true or a complaint. */

@@ -1,8 +1,8 @@
 // Faults seen in real use, each replayed by a fake AI that makes exactly that mistake. Real app, real browser, real mouse. Usage: node tests/faults.mjs [filter]
-import {spawn} from 'node:child_process';import {all} from './rig.mjs';
+import {spawn} from 'node:child_process';import {all,wait} from './rig.mjs';
 const yes=[.95],go=(page,goal,live,extra={},script={})=>({page,args:['--run',goal,...(extra.person?['--person',extra.person]:[])],script:{live,check:yes,risky:[.05],http:[{dead:true}],...script},...extra});
 const count=(r,k)=>r.log.filter(x=>x[0]===k).length,end=(r,re)=>re.test((/= (DONE|ASKS|STOPPED).*/.exec(r.o)||[''])[0]);
-const win=kind=>()=>spawn('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','tests/stuck.ps1',kind],{stdio:'ignore'});
+const win=(kind,ms)=>async()=>{spawn('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','tests/stuck.ps1',kind],{stdio:'ignore'});await wait(ms)}; // PowerShell takes a while to show it
 const T=[
  ['top again and again',go('faults.html','how much is the blue kettle?',['scroll down','scroll up far','scroll up far','scroll up far','read','done The blue kettle costs 34 dollars.']),r=>!end(r,/DONE .*34/)?'no answer':count(r,'attop')>1?'went to the top '+count(r,'attop')+' times':true],
  ['back and forth without end',go('faults.html','find the green kettle',i=>i%2?'scroll down far':'scroll up far',{secs:45}),r=>end(r,/STOPPED I got stuck/)&&r.f.of('live').length<14||`${r.f.of('live').length} requests`],
@@ -15,9 +15,10 @@ const T=[
  ['the name that only looks right',go('films.html','play From season 1 episode 1',['click "From Scratch (2022)"','click "From (2022)"\nclick "Play S1 E1"\ndone From season 1 episode 1 is playing.']),r=>r.log.some(x=>x[0]==='show'&&x[1]==='From Scratch')?'opened From Scratch':r.l.play==='From S1 E1'],
  ['a label that only begins right',go('faults.html','send it',['click "Send"','ask What should I send?']),r=>!count(r,'sendfeedback')&&end(r,/ASKS/)],
  ['the button turned into another meanwhile',go('faults.html?turns=2600','archive the note',[{lines:'click "Archive note"',after:1900},'ask It says Delete now. Shall I?']),r=>!r.l.toggle||'pressed '+r.l.toggle],
- ['a program that hangs',go('faults.html','put this and that window next to one another',['side this | Glide test stuck','done They are side by side.'],{during:win('stuck'),env:{GLIDE_PATIENCE:'12'},secs:50}),r=>r.ms<45000&&/= (DONE|ASKS|STOPPED)/.test(r.o)],
- ['the window closes in the middle',go('faults.html','press the button',[{lines:'key tab\nkey enter',after:3500},'ask The window is gone. What now?'],{during:win('brief'),window:'Glide test brief',secs:40}),r=>/window of this task was closed/.test(r.o)&&!count(r,'dead')||'not noticed'],
+ ['a program that hangs',go('faults.html','put this and that window next to one another',['side this | Glide test stuck','done They are side by side.'],{before:win('stuck',6000),env:{GLIDE_PATIENCE:'12'},secs:50}),r=>!/side this \| Glide test stuck  ->/.test(r.o)?'did not try':r.ms<45000&&/= (DONE|ASKS|STOPPED)/.test(r.o)],
+ ['the window closes in the middle',go('faults.html','press the button',[{lines:'wait 4 exactly\nkey tab\nkey enter',after:300},'ask The window is gone. What now?'],{before:win('brief',4500),window:'Glide test brief',secs:40}),r=>/window of this task was closed/.test(r.o)&&!count(r,'dead')||'not noticed'],
  ['two changes in a row are both kept',go('films.html','open Dark',[{lines:'click "Dark (2017)"',after:1800},'click "Home"\nclick "Silo (2023)"\nclick "Add to my list"\ndone Silo is on your list.'],{person:'say 500 no, open Silo;;and add it to my list'}),r=>r.l.show==='Dark'?'did the old request':/no, open Silo. Then: and add it to my list/.test(r.f.of('live')[1]?.text)&&r.l.list==='Silo'],
+ ['the person takes the mouse for a moment',go('films.html','play From season 2 episode 2',['click "From (2022)"\nclick "Season 2"\nclick "Episode 2"\ndone From season 2 episode 2 is playing.'],{person:'nudge 250'}),r=>r.l.play==='From S2 E2'],
  ['stop while the AI thinks',go('films.html','open Dark',[{lines:'click "Dark (2017)"',after:1500}],{person:'esc 500'}),r=>end(r,/STOPPED Stopped/)&&!r.l.show],
  ['first this, then that',go('films.html','scroll down, then open Dark',['click "Dark (2017)"\ndone Dark is open.']),r=>r.l.show==='Dark'&&/first half/.test(r.o)&&/Done already, do not do it again: scroll down/.test(r.f.of('live')[0].text)],
  ['both halves without AI',go('films.html','scroll down and click Dark (2017)',[]),r=>r.l.show==='Dark'&&r.f.of('live').length===0],

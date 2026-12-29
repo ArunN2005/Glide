@@ -94,7 +94,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             var mark = verb + " " + arg + "@" + Now.Hash;
             if (failed.Contains(mark)) { log.AppendLine($"{steps[i]} -> already failed on this same screen, try a different way"); break; }
             // Neither does repeating what had no effect, or asking again for what was just given.
-            if (tries.GetValueOrDefault(mark) >= Enough(verb, arg)) { log.AppendLine($"{steps[i]} -> not done again: on this same screen it already {(verb is "read" or "find" or "look" ? "gave you all it can, see above" : "had no effect")}. {Instead(verb)}"); Trace?.Invoke($"    {steps[i]}  ->  not repeated"); break; }
+            var same = verb + " " + arg + "@" + Now.Gist; if (tries.GetValueOrDefault(same) >= Enough(verb, arg)) { log.AppendLine($"{steps[i]} -> not done again: on this same screen it already {(verb is "read" or "find" or "look" ? "gave you all it can, see above" : "had no effect")}. {Instead(verb)}"); Trace?.Invoke($"    {steps[i]}  ->  not repeated"); break; }
             // The search has been sent off. What would now be opened was not asked for, unless there is nothing to show and the way there goes on.
             if (Sought != null && searched && (verb is "click" or "double" or "clickat" or "go" or "tabs" or "open") && !Clears(arg))
             { for (var w = Stopwatch.StartNew(); !(Results = Shows(Sought)) && w.ElapsedMilliseconds < 2500 && Interrupt() == null; Now = eyes.Look()) await Task.Delay(80, ct); if (Results) { Trace?.Invoke($"    {steps[i]}  ->  not asked for"); break; } }
@@ -106,12 +106,12 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             early = ahead && i == steps.Count - 1 && Early is { } go ? s => { early = null; if (!s.Outside && !s.IsBlank && steer() == null) go($"{sofar}{step}{(touched != null ? $" ({touched})" : "")} -> ok", s); } : null;
             try
             {
-                int seenAs = Now.Hash; var r = await Within(verb, own => Step(verb, arg, i == steps.Count - 1 || i == steps.Count - 2 && steps[^1].StartsWith("done "), own), ct);
-                if (Now.Hash == seenAs && (verb is "read" or "find" or "look" or "wait" || r.Contains("nothing visible changed") || r.StartsWith("nothing moved"))) tries[mark] = tries.GetValueOrDefault(mark) + 1;
+                int seenAs = Now.Gist; var r = await Within(verb, own => Step(verb, arg, i == steps.Count - 1 || i == steps.Count - 2 && steps[^1].StartsWith("done "), own), ct);
+                if (Now.Gist == seenAs && (verb is "read" or "find" or "look" or "wait" || r.Contains("nothing visible changed") || r.StartsWith("nothing moved"))) tries[same] = tries.GetValueOrDefault(same) + 1;
                 Trace?.Invoke($"    {steps[i]}  ->  {Eyes.Clip(r, 160)}  ({sw.ElapsedMilliseconds} ms)");
                 log.AppendLine($"{steps[i]}{(touched != null ? $" ({touched})" : "")} -> {r}");
                 if (verb is "click" or "double" or "enter" or "open" or "go" or "switch" or "back" or "key") Visit();
-                if (Sought != null && r.StartsWith("ok") && (verb == "go" || written > 0 && (verb is "enter" or "click"))) { searched |= verb != "click"; Results |= Shows(Sought); }
+                if (Sought != null && r.StartsWith("ok") && (verb == "go" || written > 0 && (verb is "enter" or "click"))) { searched |= verb != "click" || Regex.IsMatch(touched ?? "", "^(button|splitbutton|image) \"(|go|search.*|find.*|submit|ok|enter|suche.*|buscar.*|rechercher.*)\"$", RegexOptions.IgnoreCase); Results |= Shows(Sought); }
                 acted |= verb is not ("say" or "arrow" or "box" or "clear" or "style" or "note" or "point" or "read" or "find" or "look");
                 if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
                 if (Finished != null || Question != null) break;
@@ -361,7 +361,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         if (!onTop && n.Editable && verb == "click" && eyes.Pattern(n, "focus")) invoked = true; // a text field needs the cursor, not the mouse
         else if (!onTop) { if (!eyes.Pattern(n, "invoke")) throw No("something is covering that control"); invoked = true; }
         else if (!Native.Mouse(x, y, verb == "right" ? "right" : "left", verb == "double" ? 2 : 1)) throw No("Windows blocked the click");
-        bool changed = await Settle(before, last ? 900 : 260, ct);
+        bool changed = await Settle(before, last ? 900 : 260, ct, n.Editable); // a button that only took the keyboard did nothing yet
         // Browsers report positions late. If the control turns out to have been somewhere else, do not claim a hit.
         if (!invoked && !n.Editable && verb == "click" && eyes.Refresh(n) is { } after && after.R.W == n.R.W && !eyes.Offscreen(after) && Math.Abs(after.R.L - n.R.L) + Math.Abs(after.R.T - n.R.T) > 12 && Now.Hash == before.Hash)
         { await HoldStill(after, ct); Now = eyes.Look(); throw No("the control was moving, so the click may have missed. It has settled now, look before trying again."); }
@@ -508,7 +508,6 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         return await Settle(before, last ? 1200 : 700, ct) ? "ok" : "pressed, nothing visible changed yet";
     }
 
-    [GeneratedRegex(@"^(pause|play|resume)( video| audio| track| music)?( \(\w\)| keyboard shortcut \w)?$", RegexOptions.IgnoreCase)] private static partial Regex PlayerButton();
     /// <summary>Pause and play share one button, so pressing it blindly can undo itself. This looks at what the button offers, and again afterwards.</summary>
     async Task<string> Player2(bool pause, CancellationToken ct)
     {
@@ -516,12 +515,12 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         while (sw.ElapsedMilliseconds < 7000)
         {
             ct.ThrowIfCancellationRequested(); if (Interrupt() != null) return "interrupted"; Now = eyes.Look();
-            var b = Now.Nodes.Where(n => n.Role == "button" && n.Enabled && PlayerButton().IsMatch(n.Name)).ToList();
-            if (b.Count == 0) { await Task.Delay(120, ct); continue; } seen = true; var n = b.OrderBy(x => x.Off ? 1 : 0).First(); bool playing = n.Name.StartsWith("pause", StringComparison.OrdinalIgnoreCase);
+            var b = Now.Nodes.Where(n => n.Role == "button" && n.Enabled && Proof.Offers(n.Name) != null).ToList();
+            if (b.Count == 0) { await Task.Delay(120, ct); continue; } seen = true; var n = b.OrderBy(x => x.Off ? 1 : 0).First(); bool playing = Proof.Offers(n.Name) == true;
             if (playing != pause)
             {
                 // Players start and stop a moment late, so the state has to hold.
-                await Task.Delay(450, ct); Now = eyes.Look(); if (Now.Nodes.Where(x => x.Role == "button" && PlayerButton().IsMatch(x.Name)).Any(x => x.Name.StartsWith("pause", StringComparison.OrdinalIgnoreCase)) == pause) continue;
+                await Task.Delay(450, ct); Now = eyes.Look(); if (Now.Nodes.Where(x => x.Role == "button").Any(x => Proof.Offers(x.Name) == true) == pause) continue;
                 return pause ? "ok, it is paused: the button offers Play" : "ok, it is playing: the button offers Pause";
             }
             if (pressed++ >= 3) break; if (!eyes.Pattern(n, "invoke")) { var (x, y) = n.Center; if (n.Off || !eyes.Hits(n, x, y)) throw No("something is covering the player's button"); Native.Mouse(x, y); }
@@ -611,7 +610,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             await Steady(Native.GetForegroundWindow(), 6000, ct); return "ok, opened " + Now.Title;
         }
         Now = eyes.Look(h); var before = Now;
-        bool blank = Regex.IsMatch(Now.Title, @"^(new tab|untitled|about:blank)", RegexOptions.IgnoreCase);
+        bool blank = Regex.IsMatch(Now.Title, @"^(new tab|untitled|about:blank)", RegexOptions.IgnoreCase) || Empty(h);
         var here = Now.Nodes.FirstOrDefault(n => n.Role == "document"); // never clobber the page someone is reading
         if (Now.Secret || !blank && here != null) { Native.Combo(0x11, 0x54); await Task.Delay(160, ct); }
         Native.Combo(0x11, 0x4C);
@@ -624,16 +623,18 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     // ---- waiting ---------------------------------------------------------------------------------------------
 
     /// <summary>Returns as soon as the interface has reacted and gone still, instead of sleeping a fixed time.</summary>
-    async Task<bool> Settle(Snap before, int max, CancellationToken ct)
+    async Task<bool> Settle(Snap before, int max, CancellationToken ct, bool focus = true)
     {
-        using var _ = Meter.Time("page"); var sw = Stopwatch.StartNew(); Snap prev = before; bool changed = false; int still = 0;
+        using var _ = Meter.Time("page"); var sw = Stopwatch.StartNew(); Snap prev = before; bool changed = false; int still = 0, calm = 0;
         await Task.Delay(30, ct);
         while (true)
         {
             var s = eyes.Look();
-            if (s.Hwnd != before.Hwnd || s.Hash != before.Hash || s.Layout != before.Layout) changed = true;
-            still = s.Hash == prev.Hash && s.Layout == prev.Layout && s.Hwnd == prev.Hwnd ? still + 1 : 0; prev = Now = s; restless = still == 0;
-            if (changed && still >= 1) { early = null; return true; }
+            // A clock that ticks is not an answer to a click, so figures alone count only after a moment.
+            if (s.Hwnd != before.Hwnd || s.Gist != before.Gist || s.Layout != before.Layout || focus && s.Focus?.Key != before.Focus?.Key || s.Sight != before.Sight && sw.ElapsedMilliseconds > 300) changed = true;
+            still = s.Hash == prev.Hash && s.Layout == prev.Layout && s.Hwnd == prev.Hwnd ? still + 1 : 0; calm = s.Hwnd == prev.Hwnd && s.Shape == prev.Shape ? calm + 1 : 0; prev = Now = s; restless = still == 0;
+            // Still, or nothing moves any more but a clock, an advert or a video.
+            if (changed && (still >= 1 || calm >= 4)) { early = null; return true; }
             if (changed) early?.Invoke(s);
             if (sw.ElapsedMilliseconds > (changed ? max * 2 : max)) return changed;
             await Task.Delay(35, ct);
@@ -645,7 +646,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         using var _ = Meter.Time("page"); var sw = Stopwatch.StartNew(); int still = 0; Snap prev = Now;
         while (sw.ElapsedMilliseconds < max)
         {
-            await Task.Delay(70, ct); var s = eyes.Look(); still = s.Hash == prev.Hash && s.Nodes.Count > 8 ? still + 1 : 0; prev = Now = s;
+            await Task.Delay(70, ct); var s = eyes.Look(); still = s.Shape == prev.Shape && s.Hwnd == prev.Hwnd && s.Nodes.Count > 8 ? still + 1 : 0; prev = Now = s;
             if (still >= 1) early?.Invoke(s);
             if (still >= 3) return;
         }

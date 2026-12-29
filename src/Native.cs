@@ -63,8 +63,14 @@ static unsafe class Native
     public static string Class(IntPtr h) { var s = new StringBuilder(120); GetClassName(h, s, 120); return s.ToString(); }
     public static string App(IntPtr h)
     {
-        try { using var p = Process.GetProcessById((int)Pid(h)); return p.ProcessName.ToLowerInvariant(); } catch { return ""; }
+        // Asked many times for every look at the screen, and far cheaper than opening the process.
+        uint pid = Pid(h); if (pid == 0) return ""; var ph = OpenProcess(0x1000, false, pid);
+        if (ph != IntPtr.Zero) try { var s = new StringBuilder(600); int n = 600; if (QueryFullProcessImageName(ph, 0, s, ref n)) return Path.GetFileNameWithoutExtension(s.ToString()).ToLowerInvariant(); } finally { CloseHandle(ph); }
+        try { using var p = Process.GetProcessById((int)pid); return p.ProcessName.ToLowerInvariant(); } catch { return ""; }
     }
+    [DllImport("kernel32")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, uint flags, StringBuilder name, ref int size);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string? t);
     /// <summary>Hit testing looks straight through the Windows 11 taskbar, but clicks do not.</summary>
     public static bool Clickable(int x, int y)

@@ -30,19 +30,23 @@ sealed class Node
 
 sealed class Snap
 {
-    public IntPtr Hwnd; public string App = "", Title = ""; public List<Node> Nodes = []; public int Hidden; public double Ms; public bool Outside;
+    public IntPtr Hwnd; public string App = "", Title = ""; public List<Node> Nodes = []; public int Hidden, Folded; public double Ms; public bool Outside;
     /// <summary>Banking, government or password window. Its contents are never kept.</summary>
     public bool Secret;
     public string Header => Outside ? "window (outside the allowed test scope)" : Secret ? "window (private: a banking, government or password page. Glide cannot see or touch it. If the task needs it, ask the user to do that part. Otherwise use open, go, back or switch to leave it)" : $"window {App} \"{Eyes.Clip(Title, 90)}\"";
     /// <summary>Which controls exist, ignoring numbers, so a ticking clock or a progress bar does not look like a page that is still loading.</summary>
     public int Shape { get { var h = new HashCode(); foreach (var n in Nodes) if (n.Interactive) { h.Add(n.Role); foreach (var c in n.Name) if (!char.IsDigit(c)) h.Add(c); } return h.ToHashCode(); } }
     int hash; public int Hash { get { if (hash == 0) { var h = new HashCode(); h.Add(Title); foreach (var n in Nodes) h.Add(n.Line); hash = h.ToHashCode() | 1; } return hash; } }
+    int gist; /// <summary>Everything the screen says apart from figures. A clock, a counter or a progress bar leaves it alone; a ticked box or a new line does not.</summary>
+    public int Gist { get { if (gist == 0) { var h = new HashCode(); foreach (var c in Title) if (!char.IsDigit(c)) h.Add(c); foreach (var n in Nodes) foreach (var c in n.Line.Replace(" *focus", "")) if (!char.IsDigit(c)) h.Add(c); gist = h.ToHashCode() | 1; } return gist; } }
+    int sight; /// <summary>What a person would see: everything but which control has the keyboard.</summary>
+    public int Sight { get { if (sight == 0) { var h = new HashCode(); h.Add(Title); foreach (var n in Nodes) h.Add(n.Line.Replace(" *focus", "")); sight = h.ToHashCode() | 1; } return sight; } }
     public bool IsBlank => !Outside && !Secret && Eyes.IsBrowser(App) && !Nodes.Any(n => n.Role == "document");
     int layout; /// <summary>Where things are, as opposed to what they say.</summary>
     public int Layout { get { if (layout == 0) { var h = new HashCode(); foreach (var n in Nodes) if (!n.Off) { h.Add(n.R.L); h.Add(n.R.T); } layout = h.ToHashCode() | 1; } return layout; } }
     public bool Thin => !Outside && !Secret && Nodes.Count(n => n.Interactive && !n.Off) < 7;
     public Node? Focus => Nodes.LastOrDefault(n => n.Focused);
-    public string Full() => Header + (IsBlank ? "\n(the page area is still blank: wait, or key f5 to reload)" : "") + "\n" + string.Join('\n', Nodes.Select(n => n.Line)) + (Hidden > 0 ? $"\n({Hidden} more not listed, use find)" : "");
+    public string Full() => Header + (IsBlank ? "\n(the page area is still blank: wait, or key f5 to reload)" : "") + "\n" + string.Join('\n', Nodes.Select(n => n.Line)) + (Folded > 0 ? $"\n({Folded} more tabs are open, use tab \"NAME\")" : "") + (Hidden > 0 ? $"\n({Hidden} more not listed, use find)" : "");
     /// <summary>Only what changed. Keeps every model turn small, which is what keeps it fast.</summary>
     public string Since(Snap? old)
     {
@@ -64,7 +68,7 @@ sealed class Snap
 sealed partial class Eyes
 {
     readonly IUIAutomation uia = (IUIAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("e22ad333-b25f-460c-83d0-0581107395c9"))!)!;
-    readonly IUIAutomationCacheRequest cache, one; readonly IUIAutomationCondition visible, all; readonly HashSet<IntPtr> heavy = [];
+    readonly IUIAutomationCacheRequest cache, one; readonly IUIAutomationCondition visible, all; readonly HashSet<IntPtr> heavy = []; readonly Dictionary<IntPtr, int> slow = [];
     readonly Dictionary<string, int> ids = []; int nextId;
     /// <summary>When set, only windows whose title matches are ever read or captured. Used by the live tests.</summary>
     public Regex? Scope;
@@ -137,8 +141,8 @@ sealed partial class Eyes
     public string Address(Snap s) => AddressBar(s) is not { } n || n.Focused && !n.Value.Contains('.') ? "" : n.Value.EndsWith('…') ? Value(n) ?? n.Value : n.Value;
     public Node? AddressBar(Snap s)
     {
-        if (!IsBrowser(s.App) || s.Secret) return null; int top = Native.Bounds(s.Hwnd).T;
-        return s.Nodes.FirstOrDefault(n => n.Role == "edit" && n.R.T - top < 170 && n.Value.Length > 3 && (AddressName().IsMatch(n.Name) || n.AutoId is "urlbar-input" or "view_1012" or "view_1022"));
+        if (!IsBrowser(s.App) || s.Secret) return null; var win = Native.Bounds(s.Hwnd); int top = win.T, bar = (int)(170 * Math.Max(1, Native.Scale(win.Center.X, win.Center.Y)));
+        return s.Nodes.FirstOrDefault(n => n.Role == "edit" && n.R.T - top < bar && n.Value.Length > 3 && (AddressName().IsMatch(n.Name) || n.AutoId is "urlbar-input" or "view_1012" or "view_1022"));
     }
     [GeneratedRegex(@"address|search bar|\burl\b|adress|dirección|indirizzo|endereço|адрес|पता|地址|アドレス", RegexOptions.IgnoreCase)] private static partial Regex AddressName();
     /// <summary>Every visible piece of text and control, untrimmed. For games and for finding a tab.</summary>
@@ -157,7 +161,8 @@ sealed partial class Eyes
             // Off-screen controls are worth knowing about, unless the page is so large that listing them would cost speed.
             var sw = Stopwatch.StartNew(); bool lean = heavy.Contains(h);
             found = uia.ElementFromHandle(h).FindAllBuildCache(TreeScope.TreeScope_Descendants, lean ? visible : all, cache);
-            if (!lean && found != null && (found.Length > 1400 || sw.ElapsedMilliseconds > 130)) heavy.Add(h);
+            // One slow moment, such as a page still loading, says nothing about the page. Three in a row do.
+            if (!lean && found != null) { if (sw.ElapsedMilliseconds <= 130) slow.Remove(h); else slow[h] = slow.GetValueOrDefault(h) + 1; if (found.Length > 1400 || slow.GetValueOrDefault(h) >= 3) heavy.Add(h); }
         }
         catch (COMException) { return; }
         if (found == null) return;
@@ -234,8 +239,25 @@ sealed partial class Eyes
         return node;
     }
 
+    /// <summary>With many tabs open the strip alone would fill the list, and the page itself would be cut off. A few tabs around the one in front are enough; the others are reached by name.</summary>
+    static void Fold(Snap s)
+    {
+        int end = s.Nodes.FindIndex(n => n.Role == "document"); if (end < 0) end = s.Nodes.Count; var strip = s.Nodes.Take(end).Where(n => n.Role == "tab").ToList(); if (strip.Count <= 14) return;
+        int at = Math.Max(0, strip.FindIndex(t => t.State.Contains("[selected]"))); var keep = strip.Skip(Math.Clamp(at - 5, 0, strip.Count - 12)).Take(12).ToHashSet(); var drop = strip.Where(t => !keep.Contains(t)).ToHashSet();
+        // Each tab brings its own close button.
+        s.Nodes = s.Nodes.Where((n, i) => i >= end || !(drop.Contains(n) || n.Role == "button" && drop.Any(t => n.Center.X >= t.R.L && n.Center.X <= t.R.R && n.Center.Y >= t.R.T && n.Center.Y <= t.R.B))).ToList(); s.Folded = drop.Count;
+    }
+    public static void SelfTest()
+    {
+        int id = 0, bad = 0; void Is(bool ok, string what) { if (!ok) { bad++; Console.WriteLine("FAIL screen: " + what); } } Node B(string role, string name, int l, int t, bool on = true) => new() { Id = ++id, Role = role, Name = name, Interactive = on, R = new() { L = l, T = t, R = l + 40, B = t + 20 } };
+        Snap Many(int tabs, int links) { var s = new Snap { App = "chrome", Title = "Shop", Nodes = [.. Enumerable.Range(0, tabs).SelectMany(i => new[] { B("tab", "Tab " + (char)('A' + i % 26) + i, i * 50, 0), B("button", "Close", i * 50 + 5, 2) }), B("edit", "Address", 0, 40), B("document", "Shop", 0, 80), .. Enumerable.Range(0, links).Select(i => B("link", "Product " + i, 10, 100 + i * 20))] }; if (tabs > 0) s.Nodes[Math.Min(tabs - 1, 60) * 2].State = "[selected]"; Trim(s); return s; }
+        var m = Many(120, 150); Is(m.Nodes.Count(n => n.Role == "link") == 150, $"the page stays whole with 120 tabs, {m.Nodes.Count(n => n.Role == "link")} of 150 links left"); Is(m.Nodes.Count(n => n.Role == "tab") == 12 && m.Nodes.Any(n => n.State == "[selected]"), "the tab in front is kept"); Is(m.Full().Contains("108 more tabs"), "says that there are more"); Is(Many(9, 5).Nodes.Count(n => n.Role == "tab") == 9, "few tabs stay"); Is(Many(0, 900).Nodes.Count <= MaxNodes && Many(0, 900).Hidden > 600, "a very long page is cut"); Is(new Snap().Full() != "" && new Snap().Since(new Snap()) != "", "an empty screen");
+        Snap T(string text) => new() { App = "chrome", Title = "x", Nodes = [new() { Id = 1, Role = "text", Name = text }] }; Is(T("0:07").Gist == T("0:08").Gist, "a clock ticks"); Is(T("7 items").Gist != T("7 things").Gist, "words change"); Console.WriteLine($"reading the screen {8 - bad}/8");
+    }
+
     static void Trim(Snap s)
     {
+        Fold(s);
         if (s.Nodes.Count <= MaxNodes) return;
         // Keep every control first; plain text gives way.
         int controls = s.Nodes.Count(n => n.Interactive), budget = Math.Max(MaxNodes / 5, MaxNodes - controls), all = s.Nodes.Count; int kept = 0, texts = 0;

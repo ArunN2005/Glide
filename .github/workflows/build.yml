@@ -53,3 +53,18 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: ${{ matrix.test == 'core' && 'GLIDE_OFFLINE=1' || '' }} node tests/${{ matrix.test }}.mjs
+  # Temporary: the same steps with main and with this branch.
+  speed:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: main, path: old }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd old; dotnet build -c Release --nologo -v q -o ../a
+      - run: mv old ../old; mv a ../a; dotnet build -c Release --nologo -v q
+      - run: node tests/speed.mjs ../a/Glide.exe bin/Release/net8.0-windows/Glide.exe ../a/Glide.exe bin/Release/net8.0-windows/Glide.exe

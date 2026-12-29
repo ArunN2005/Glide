@@ -117,7 +117,7 @@ sealed partial class Agent(Core core, IStage stage)
                 else if (Quick.Halves(goal) is var (one, two) && Quick.For(one, hands.Now, core.Apps) is { } a)
                 {
                     Trace?.Invoke("  [instant, first half] " + a.Lines.Replace("\n", " | ")); var r = await hands.Run(a.Lines, ct); if (hands.Question is { } ask && Ending()) return End(ask, false, true);
-                    if (!r.Contains("FAILED") && r.Contains("-> ok") && steer == null)
+                    if (!r.Contains("FAILED") && (r.Contains("-> ok") || r.Contains("nothing moved")) && steer == null)
                     {
                         did.AppendLine(r); hands.Glance();
                         if (Quick.For(two, hands.Now, core.Apps) is { } b)
