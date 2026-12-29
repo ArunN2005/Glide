@@ -42,6 +42,7 @@ const T=[
  ['speech: line dies, the sentence is not lost',{say:[{text:'open YouTube',drop:true}],file:['open YouTube please']},[{hear:1500,warm:true}],(r,f)=>r[0].text==='again: open YouTube please'&&f.of('file')[0].store===false],
  ['speech: line silent, the sentence is not lost',{say:[{dead:true}],file:['open YouTube please']},[{hear:1500,warm:true}],r=>r[0].text==='again: open YouTube please'&&r[0].ms<4500],
  ['speech: two sentences do not mix',{say:[{text:'first',after:3300},'second'],file:['first again']},[{hear:1500,warm:true},{hear:1000,warm:true}],r=>r[0].text==='again: first again'&&r[1].text==='live: second'],
+ ['speech: late words do not land in the next sentence',{say:[{text:'open YouTube',late:' and buy it'},'scroll down']},[{hear:1500,warm:true},{hear:1000,warm:true}],r=>r[0].text==='live: open YouTube'&&r[1].text==='live: scroll down'],
  ['speech: allowance gone',{refuse:true,file:[E429(60)]},[{hear:1500}],r=>/SAYS The free allowance for speech/.test(r[0].text)],
  ['Groq: next model when one is refused',{groq:[{status:429,headers:{'retry-after':'50'},body:{}},'click 3','click 4']},[{engine:'groq'},{next:'a'},{next:'b'}],(r,f)=>r[1].text.startsWith('click 3')&&f.of('groq').map(x=>x.model.split('/')[1]).join()==='qwen3.8-27b,gpt-oss-120b,gpt-oss-120b'],
  ['Groq: waits, says so, goes on',{groq:[...Array(3).fill({status:429,headers:{'retry-after':'2'},body:{}}),'click 3']},[{engine:'groq'},{next:'a'}],(r,f)=>r[1].text.startsWith('click 3')&&/waiting Free AI limit/.test(f.out)],

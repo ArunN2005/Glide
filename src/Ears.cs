@@ -77,7 +77,7 @@ sealed class Ears(HttpClient http, Func<string, string?> key) : IDisposable
                 if (m.Yes("serverContent", "turnComplete") || m.Yes("serverContent", "generationComplete")) { if (said.Length > 0) break; over = true; time.CancelAfter(500); }
             }
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { if (said.Length == 0 && (!over || Sofar != "")) { Drop(); return null; } } // a turn that ended without a word was noise
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { if (said.Length == 0 && (!over || Sofar != "")) { Drop(); return null; } if (said.Length > 0) { Drop(); _ = Warm(); return said.ToString().Trim(); } } // words, but no end: more may come late, and must not land in the next sentence. An end without a word was noise
         catch (WebSocketException) { if (said.Length == 0) { Drop(); return null; } }
         if (w.Leaving) { Drop(); _ = Warm(); } return said.ToString().Trim();
     }
