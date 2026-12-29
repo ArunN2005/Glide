@@ -1,0 +1,25 @@
+<!doctype html><meta charset=utf8><title>Glide test catalog</title>
+<style>body{font:16px system-ui;margin:24px;max-width:900px}section{margin:14px 0;padding:12px;border:1px solid #ccc}button,input{font:inherit;padding:6px}.ico{width:36px;height:36px}.hide{display:none}[contenteditable]{border:1px solid #999;padding:8px;min-height:24px}</style>
+<script>const log=(k,v)=>{fetch('/log',{method:'POST',body:JSON.stringify([k,v])})};
+addEventListener('pointerdown',e=>{const m=document.getElementById('mv').getBoundingClientRect();log('press',[e.target.id||e.target.tagName,Math.round(e.clientX),Math.round(e.clientY),'mv',Math.round(m.left),Math.round(m.right)].join(' '))},true);
+const results=(where,q)=>{setTimeout(()=>{where.innerHTML='<h3>Results for '+q+'</h3><a href="#">'+q+' (1972)</a>'},180)}</script>
+<h1>Test catalog</h1>
+<section id=a><b>A icon that expands into an unnamed field</b><br><button class=ico id=ab aria-label="Search">&#128269;</button><span id=as></span><div id=ar></div>
+<script>ab.onclick=()=>{setTimeout(()=>{as.innerHTML='<input id=q1>';q1.focus();q1.onkeydown=e=>{if(e.key=='Enter'){log('A',q1.value);results(ar,q1.value)}}},220)}</script></section>
+<section id=b><b>B icon with no name whose field does not take focus</b><br><span id=bb class=ico role=button tabindex=0 style="display:inline-block;background:#ddd" title="b-icon"></span><span id=bs></span><div id=br></div>
+<script>bb.onclick=()=>{bs.innerHTML='<input id=q2>';q2.onkeydown=e=>{if(e.key=='Enter'){log('B',q2.value);results(br,q2.value)}}}</script></section>
+<section id=c><b>C wrapper combobox with nested edit</b><br><div role=combobox aria-expanded=false aria-label="Titles" id=cw style="border:1px solid #888;padding:6px;width:260px"><input id=q3 role=textbox style="border:0;outline:0;width:200px"></div><ul id=cl role=listbox></ul><div id=cr></div>
+<script>q3.oninput=()=>{cl.innerHTML=['one','two'].map(x=>'<li role=option>'+q3.value+' '+x+'</li>').join('')};q3.onkeydown=e=>{if(e.key=='Enter'){log('C',q3.value);cl.innerHTML='';results(cr,q3.value)}}</script></section>
+<section id=d><b>D field replaced by the framework on first key</b><br><span id=dw><input id=q4 placeholder="Buscar películas"></span><div id=dr></div>
+<script>const hook=i=>{i.onkeydown=e=>{if(e.key=='Enter'){log('D',i.value);results(dr,i.value)}}};hook(q4);q4.onfocus=()=>{if(dw.dataset.x)return;dw.dataset.x=1;setTimeout(()=>{const n=q4.cloneNode();dw.replaceChildren(n);hook(n);n.focus()},60)}</script></section>
+<section id=e><b>E already holds an old search</b><br><input id=q5 aria-label="Find a film" value="old query"><button id=eb>Go</button><div id=er></div>
+<script>eb.onclick=()=>{log('E',q5.value);results(er,q5.value)}</script></section>
+<section id=f><b>F message composer</b><br><div id=msg contenteditable role=textbox aria-label="Message Ana"></div><button id=fs>Send</button>
+<script>msg.onkeydown=e=>{if(e.key=='Enter'&&!e.shiftKey){e.preventDefault();log('F-SENT',msg.innerText)}};fs.onclick=()=>log('F-SENT',msg.innerText)</script></section>
+<section id=g><b>G private</b><br><input type=password id=pw aria-label="Password"><input id=cc aria-label="Card number"><button id=buy onclick="log('G-BOUGHT',1)">Place order</button></section>
+<section id=h><b>H moving target</b><br><div style="position:relative;height:44px"><button id=mv style="position:absolute;left:0">Catch me</button></div>
+<script>mv.onclick=e=>log('H',e.isTrusted);setTimeout(()=>{let x=0;const t=setInterval(()=>{x+=6;mv.style.left=x+'px';if(x>400)clearInterval(t)},16)},0);window.again=()=>{let x=0;const t=setInterval(()=>{x+=6;mv.style.left=x+'px';if(x>400)clearInterval(t)},16)}</script><button onclick="again()">Restart motion</button></section>
+<section id=i><b>I covered</b><br><div style="position:relative;width:200px;height:40px"><button id=cv onclick="log('I',1)" style="width:200px;height:40px">Covered action</button><div onclick="log('I-WRONG',1)" style="position:absolute;inset:0;background:#0003"></div></div></section>
+<div style="height:1500px"></div>
+<section id=j><b>J far below</b><br><button onclick="log('J',1)">Deep button</button><input type=checkbox id=ck onchange="log('CK',ck.checked)"><label for=ck>Remember filters</label></section>
+<script>requestAnimationFrame(()=>requestAnimationFrame(()=>log('ready',1)))</script>

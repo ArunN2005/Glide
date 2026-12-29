@@ -1,0 +1,17 @@
+<!doctype html><meta charset=utf8><title>Glide test films</title>
+<style>body{margin:0;background:#111;color:#eee;font:16px system-ui}header{display:flex;gap:16px;padding:14px 24px;align-items:center;background:#1b1b1b}main{padding:24px}.card{display:inline-block;width:190px;margin:8px;padding:12px;background:#262626;cursor:pointer;vertical-align:top}.tabs button{padding:8px 14px}#ck{position:fixed;inset:auto 0 0 0;background:#fff;color:#111;padding:18px;z-index:9}button{font:inherit}</style>
+<header><b>Northlight</b><a href=#home>Home</a><a href=#mylist>My list</a><span style="margin-left:auto" id=sw><button id=si aria-label="Open search panel">&#128269;</button></span></header><main id=m></main>
+<div id=ck role=dialog aria-label="Cookies">We value your privacy. <button onclick="log('cookies','accepted');ck.remove()">Accept all</button> <button onclick="log('cookies','declined');ck.remove()">Reject non-essential</button></div>
+<script>
+if(location.hash.startsWith('#t'))document.title+=location.hash;
+const log=(k,v)=>fetch('/log',{method:'POST',body:JSON.stringify([k,v])});
+const S=[['From','2022',4],['From Scratch','2022',1],['From Dusk till Dawn','2014',3],['Severance','2022',2],['Dark','2017',3],['The Bear','2022',4],['Silo','2023',3],['Station Eleven','2021',1]];
+const EP=['Long Day\u2019s Journey','Strangers in a Strange Land','Tether','This Way Gone','Lullaby','Pas de Deux'];
+const card=([t,y])=>`<div class=card tabindex=0 role=link aria-label="${t} (${y})" onclick="show('${t}')"><b>${t}</b><br>${y}</div>`;
+const home=()=>{m.innerHTML='<h2>Trending</h2>'+S.map(card).join('')};
+si.onclick=()=>{sw.innerHTML='<span id=slot></span>';setTimeout(()=>{slot.innerHTML='<input id=q aria-label="">';q.focus();q.onkeydown=e=>{if(e.key==='Enter'){log('search',q.value);m.innerHTML='<p>Loading…</p>';setTimeout(()=>{const r=S.filter(s=>s[0].toLowerCase().includes(q.value.toLowerCase()));m.innerHTML='<h2>Results for “'+q.value+'”</h2>'+(r.map(card).join('')||'No results')},600)}}},250)};
+const show=(t,se=1)=>{const s=S.find(x=>x[0]===t);log('show',t);m.innerHTML=`<h1>${t}</h1><p>${s[1]} · ${s[2]} season${s[2]>1?'s':''}</p><button onclick="play('${t}',1,1)">Play S1 E1</button> <button onclick="log('list','${t}');this.textContent='In my list'">Add to my list</button><div class=tabs role=tablist>${Array.from({length:s[2]},(_,i)=>`<button role=tab aria-selected=${i+1===se} onclick="show('${t}',${i+1})">Season ${i+1}</button>`).join('')}</div>`+EP.map((e,i)=>`<div class=card tabindex=0 role=button aria-label="Episode ${i+1}: ${e}" onclick="play('${t}',${se},${i+1})">Episode ${i+1}<br>${e}</div>`).join('')};
+const late=+(new URLSearchParams(location.search).get('late')||0);let T;const play=(t,s,e)=>{log('play',`${t} S${s} E${e}`);let n=0;m.innerHTML=`<h2>${t} · Season ${s} · Episode ${e}</h2><p id=st role=status>Playing</p><p id=tm>0:00</p><button onclick="const p=this.textContent==='Pause';setTimeout(()=>this.textContent=p?'Resume':'Pause',late);st.textContent=p?'Paused':'Playing';log('state',st.textContent)">Pause</button>`;clearInterval(T);T=setInterval(()=>{if(!window.tm)return clearInterval(T);if(st.textContent==='Playing')tm.textContent='0:'+String(++n).padStart(2,'0')},1000)};
+home();
+</script>
+<script>requestAnimationFrame(()=>requestAnimationFrame(()=>log('ready',1)))</script>

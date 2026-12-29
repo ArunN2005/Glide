@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin/Release/net8.0-windows/</OutputPath>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Glide</AssemblyName>
+    <RootNamespace>Glide</RootNamespace>
+    <ApplicationIcon>assets/glide.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <TieredPGO>true</TieredPGO>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <RollForward>LatestMajor</RollForward>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>CA1416;WFAC010;WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <Page Include="src/**/*.xaml" Exclude="src/App.xaml" />
+    <PackageReference Include="Jint" Version="4.19.0" />
+    <Reference Include="lib/Interop.UIAutomationClient.dll"><EmbedInteropTypes>true</EmbedInteropTypes></Reference>
+    <Using Include="System.IO" />    <Using Remove="System.Windows.Forms" /><Using Remove="System.Drawing" />
+  </ItemGroup>
+</Project>

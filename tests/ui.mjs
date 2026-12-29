@@ -1,0 +1,7 @@
+// Opens a full-screen test page, runs the real app over it and saves pictures. Usage: node tests/ui.mjs page "command" ms,ms
+import {spawn,spawnSync} from 'node:child_process';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {start,log} from './server.mjs';
+const [,,page='films.html',text='',at='1000']=process.argv,srv=await start(),prof=fs.mkdtempSync(path.join(os.tmpdir(),'glide-test-')),out=path.resolve('shots');fs.mkdirSync(out,{recursive:true});
+const br=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',[`--user-data-dir=${prof}`,'--no-first-run','--disable-sync','--no-default-browser-check','--disable-search-engine-choice-screen','--disable-features=CalculateNativeWinOcclusion','--start-maximized','--new-window','http://127.0.0.1:8791/'+page],{stdio:'ignore'});
+for(let k=0;k<160&&!log.length;k++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,700));
+const p=spawn('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-Command',`& '${path.resolve('tests/uishot.ps1')}' -exe '${path.resolve('bin/Release/net8.0-windows/Glide.exe')}' -out '${out}' -text '${text}' -at ${at} ${text===''?'-settings':''}`]);p.stdout.on('data',d=>process.stdout.write(d));p.stderr.on('data',d=>process.stdout.write(d));
+await new Promise(r=>p.on('close',r));console.log(JSON.stringify(log));spawnSync('taskkill',['/pid',String(br.pid),'/T','/F']);srv.close();await new Promise(r=>setTimeout(r,400));try{fs.rmSync(prof,{recursive:true,force:true})}catch{}

@@ -1,0 +1,10 @@
+bin/
+obj/
+app/
+shots/
+*.zip
+keys.txt
+.env*
+*.log
+.vs/
+*.user
