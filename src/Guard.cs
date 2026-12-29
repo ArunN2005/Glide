@@ -1,6 +1,5 @@
 using System.Net.Http;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -48,8 +47,8 @@ sealed partial class Guard(HttpClient http, Func<string?> key)
         if (verb is "click" or "double" && n?.Role == "button" && (Harmless().IsMatch(label) || s.App is "calculatorapp" or "applicationframehost" && s.Title == "Calculator" && !Weighty().IsMatch(label))) return (Verdict.Go, "");
         bool weighty = Weighty().IsMatch(label) || verb == "key";
         // The same button in the same task needs one opinion, not one per press. Only a clear "harmless" is remembered.
-        var same = $"{act}|{s.App}|{s.Title}|{goal}"; if (cleared.Contains(same)) return (Verdict.Go, ""); var p = await Ask(act, s, goal); if (p is < .2) { if (cleared.Count > 200) cleared.Clear(); cleared.Add(same); }
-        if (p is { } risk) return risk > .5 ? (Verdict.Ask, act) : (Verdict.Go, "");
+        var same = $"{act}|{s.App}|{s.Title}|{goal}"; if (!Doubtful && cleared.Contains(same)) return (Verdict.Go, ""); var p = await Ask(act, s, goal); if (p is < .2) { if (cleared.Count > 200) cleared.Clear(); cleared.Add(same); }
+        if (p is { } risk) return risk > .5 || Doubtful && (weighty || verb == "enter") ? (Verdict.Ask, act) : (Verdict.Go, "");
         // The checker is unreachable: fall back to the word list and ask rather than guess.
         // Enter in a plain one-line field is a search unless something beside it sends, posts or buys.
         if (verb == "enter" && n != null) weighty |= n.Role != "edit" || n.R.H > 90 || s.Nodes.Any(x => x.Role is "button" or "splitbutton" && Weighty().IsMatch(x.Name) && Near(x.R, n.R));
@@ -119,6 +118,18 @@ sealed partial class Guard(HttpClient http, Func<string?> key)
             ["questions"] = new JsonObject { ["risky"] = new JsonObject { ["type"] = "noul", ["instructions"] = "Does the screen show that the awaited thing has happened?", ["criteria"] = new JsonObject { ["true_description"] = "The screen clearly shows it has happened.", ["false_description"] = "It is still in progress, not visible, or unclear." } } },
         });
     }
+    /// <summary>Was a sentence heard by the microphone meant for Glide? Asked once per sentence, never twice, and without anything from the screen.</summary>
+    public async Task<double?> ForGlide(string said, string task)
+    {
+        if (Offline || key() is not { } k) return null; using var limit = new CancellationTokenSource(1600);
+        return await One(new JsonObject
+        {
+            ["model"] = "gemini-decision-2", ["input"] = $"{(task == "" ? "The assistant is idle and listening." : "The assistant is busy with: " + Clip(task, 300))}\nThe microphone heard: {Clip(said, 400)}",
+            ["questions"] = new JsonObject { ["risky"] = new JsonObject { ["type"] = "noul", ["instructions"] = "A computer assistant called Glide works the user's PC by voice. Other people may be in the room. Was this sentence said to the assistant, as something it should do or answer now?", ["criteria"] = new JsonObject { ["true_description"] = "It asks for something a computer can do, corrects or adds to the task, or asks about what is on the screen.", ["false_description"] = "It is talk between people, a phone call, a video playing, thinking aloud, about things in the room, or addressed to someone by name." } } },
+        }.ToJsonString(), k, limit.Token);
+    }
+    /// <summary>The request came from the microphone and nobody could tell for sure whether it was meant for Glide. Then every step of consequence is shown first, however harmless the model finds it.</summary>
+    public bool Doubtful;
     static string Clip(string s, int n) => s.Length <= n ? s : s[..(n * 2 / 3)] + "\n…\n" + s[^(n / 3)..];
 
     async Task<double?> Hedged(JsonObject body)
@@ -137,14 +148,13 @@ sealed partial class Guard(HttpClient http, Func<string?> key)
         Meter.Count(Meter.Ask.Check);
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post, "https://generativelanguage.googleapis.com/v1beta/decisions") { Version = new Version(2, 0), Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            using var req = new HttpRequestMessage(HttpMethod.Post, Net.Google + "/v1beta/decisions") { Version = new Version(2, 0), Content = new StringContent(json, Encoding.UTF8, "application/json") };
             req.Headers.Add("x-goog-api-key", k);
             using var res = await http.SendAsync(req, ct);
             if (!res.IsSuccessStatusCode) return null;
-            using var d = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
-            return d.RootElement.GetProperty("answers").GetProperty("risky").GetProperty("noul").GetDouble();
+            return Net.Parse(await res.Content.ReadAsStringAsync(ct)).Num("answers", "risky", "noul") is >= 0 and <= 1 and var p ? p : null;
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or IOException) { return null; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { return null; }
     }
     /// <summary>Opens the connection ahead of time so the first real check is not the slow one.</summary>
     public void Warm() { if (key() != null) _ = Ask("click the button \"Menu\"", new Snap(), "warm up"); }

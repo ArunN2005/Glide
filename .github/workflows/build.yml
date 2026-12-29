@@ -22,10 +22,15 @@ jobs:
       - name: Self-test
         shell: bash
         run: out/Glide/Glide.exe --selftest | tee test.txt; ! grep -q FAIL test.txt
-  # Real mouse, keyboard and browser on the runner's own desktop. No AI and no key.
+  # Real mouse, keyboard and browser on the runner's own desktop, and a fake AI on the same machine. No key, no real AI, no outside sites.
   desktop:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [core, net, voice]
+    name: ${{ matrix.test }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -36,6 +41,6 @@ jobs:
           node-version: 22
       - name: Build
         run: dotnet build -c Release --nologo -v q
-      - name: Real browser, no AI
+      - name: Test
         shell: bash
-        run: GLIDE_OFFLINE=1 node tests/core.mjs
+        run: ${{ matrix.test == 'core' && 'GLIDE_OFFLINE=1' || '' }} node tests/${{ matrix.test }}.mjs

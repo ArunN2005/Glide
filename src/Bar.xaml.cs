@@ -100,7 +100,7 @@ sealed partial class Bar : Window, IStage
         if (agent.Busy)
         {
             if (System.Text.RegularExpressions.Regex.IsMatch(text, @"^(stop|cancel|abort)[.!]?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) { Halt(); return; }
-            agent.Steer(text); Status("Changing course"); if (Core.Hands.Now.Hwnd != IntPtr.Zero) Native.Activate(Core.Hands.Now.Hwnd); return;
+            if (agent.Steer(text)) { if (Core.Hands.Now.Hwnd != IntPtr.Zero) Native.Activate(Core.Hands.Now.Hwnd); return; }
         }
         Working(true); Status("Looking"); Unpoint(); var front = Eyes.Front(); if (front != IntPtr.Zero) Native.Activate(front);
         Finish(await Task.Run(() => agent.Do(text)));
@@ -128,13 +128,17 @@ sealed partial class Bar : Window, IStage
         if (Native.LoadKey(Who) == null) { ShowSetup(true); return; }
         try
         {
-            var v = new VoiceSession(Core, agent); v.Hearing += t => Dispatcher.InvokeAsync(() => { if (voice != null) Hint.Text = t; }); v.Begun += _ => Dispatcher.InvokeAsync(() => Working(true)); v.Finished += o => Dispatcher.InvokeAsync(() => Finish(o));
+            var v = new VoiceSession(Core, agent); void On(Action a) => Dispatcher.InvokeAsync(() => { if (voice == v) a(); });
+            v.Hearing += t => On(() => Hint.Text = t); v.Begun += t => On(() => { Working(true); Unpoint(); Hint.Text = t; }); v.Finished += o => Dispatcher.InvokeAsync(() => Finish(o)); v.Ignored += () => On(() => { if (!agent.Busy) Hint.Text = "Listening"; });
+            v.NeedsClick += () => On(() => { if (review != null && !Message.Text.EndsWith(ByHand)) Message.Text += ByHand; }); v.Trouble += t => On(() => { if (agent.Busy) Status(t); else { Hint.Text = "Listening"; Say(t); } });
             v.Listen(); voice = v; MicBtn.Foreground = Theme.Accent; MicBtn.ToolTip = "Stop listening"; Hint.Text = "Listening"; Native.NoActivate(h, true);
             if (worked != IntPtr.Zero) Native.Activate(worked);
             var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) }; clock.Tick += (_, _) => { if (voice != v) { clock.Stop(); Mark.Opacity = 1; } else Mark.Opacity = .45 + .55 * Math.Min(1, v.Vad.Level * 2.5); }; clock.Start();
         }
         catch (InvalidOperationException e) { Say(e.Message); }
     }
+
+    const string ByHand = " Only a click on Allow can do that, not a voice.";
 
     // ---- settings ---------------------------------------------------------------------------------------------
 
@@ -176,7 +180,7 @@ sealed partial class Bar : Window, IStage
 
     // ---- what the agent shows ------------------------------------------------------------------------------------
 
-    public bool Writing => writing;
+    public bool Writing => writing; public bool Reviewing => review != null; public void Withdraw() => review?.TrySetResult(false);
     public Task Travel(int x, int y, string label) => pointer.Travel(x, y);
     public void Press(int x, int y) => pointer.Press();
     // Without words it marks the step awaiting approval, which stays until answered; it only hides while the person looks elsewhere.

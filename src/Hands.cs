@@ -28,6 +28,10 @@ interface IStage
     void Style(string back, string text) { }
     /// <summary>Lets clicks pass through Glide's own bar while it draws or plays.</summary>
     void Through(bool on) { }
+    /// <summary>A card is on screen and waits for a click.</summary>
+    bool Reviewing => false;
+    /// <summary>Takes that card away. The step it asked about is not done.</summary>
+    void Withdraw() { }
     Task<bool> Review(string what, CancellationToken ct) => Task.FromResult(false);
 }
 sealed class Quiet : IStage { }

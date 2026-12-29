@@ -21,7 +21,7 @@ static class Program
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true });
         // COM accessibility calls belong on a multithreaded apartment, not on this STA thread.
         int code = 0; Exception? fail = null;
-        var t = new Thread(() => { try { code = Cli(args, Opt).GetAwaiter().GetResult(); } catch (Exception e) { fail = e; } }); t.SetApartmentState(ApartmentState.MTA); t.Start(); t.Join();
+        var t = new Thread(() => { try { code = Cli(args, Opt).GetAwaiter().GetResult(); } catch (Exception e) { fail = e; } }); t.TrySetApartmentState(ApartmentState.MTA); t.Start(); t.Join();
         if (fail != null) { Console.WriteLine(fail); return 2; }
         return code;
     }
@@ -30,8 +30,10 @@ static class Program
     {
         if (args[0] == "--store-key") { Console.WriteLine(Native.SaveKey(Console.ReadLine()!.Trim(), args[1]) ? "saved" : "failed"); return 0; }
         if (args[0] == "--try-keys") { int n = Native.TakeKeys(args[1], "Trial"); bool ok = Native.LoadKey("GeminiTrial") != null && Native.LoadKey("GeminiTrial") == Native.LoadKey(); Native.SaveKey("", "GeminiTrial"); Native.SaveKey("", "GroqTrial"); Console.WriteLine($"{n} keys taken, match {ok}, file left {File.Exists(args[1])}"); return 0; } // tests only
+        Net.Rehearse(Environment.GetEnvironmentVariable("GLIDE_TEST_SERVER")); // tests only, and only an address on this PC
+        if (args[0] == "--trial") return await Trial.Run();
         if (args[0] == "--timings") { Console.WriteLine(Meter.Report()); return 0; }
-        if (args[0] == "--selftest") { Sensitive.SelfTest(); Private.SelfTest(); Agent.SelfTest(); Quick.SelfTest(); return 0; }
+        if (args[0] == "--selftest") { Sensitive.SelfTest(); Private.SelfTest(); Agent.SelfTest(); Meant.SelfTest(); Ears.SelfTest(); Quick.SelfTest(); return 0; }
         var tells = opt("--marks") != null ? new Tells(new Eyes()) : null; var core = new Core(opt("--person") == "approve" ? new Approves() : tells ?? (IStage)new Hears()); core.Hands.Out.Trace = Console.WriteLine; if (opt("--scope") is { } sc) core.Eyes.Scope = new Regex(sc); if (opt("--engine") == "groq") core.Brain.UseGroq = true;
         if (opt("--prove") is { } cases)
         {
@@ -82,11 +84,11 @@ static class Program
             // Plays a recording into the same path the microphone uses, at real speed.
             var agent = new Agent(core, new Quiet()) { Trace = Console.WriteLine }; core.Hands.Trace = Console.WriteLine; core.Brain.Trace = Console.WriteLine; await core.Brain.Warm();
             using var v = new VoiceSession(core, agent); var end = new TaskCompletionSource<Outcome>(); var clock = new Stopwatch(); bool playing = true; Outcome? latest = null; string words = "";
-            v.Hearing += t => words = t; v.Begun += _ => { clock.Restart(); Console.WriteLine("(end of speech)"); };
+            v.Trace = Console.WriteLine; core.Ears.Trace = Console.WriteLine; v.Hearing += t => words = t; v.Begun += _ => { clock.Restart(); Console.WriteLine("(request understood)"); }; v.Ignored += () => Console.WriteLine("(ignored)"); v.Trouble += t => Console.WriteLine("(trouble: " + t + ")");
             v.Finished += o => { latest = o; if (!playing) end.TrySetResult(o); };
             var pcm = File.ReadAllBytes(wav)[44..]; var t0 = Stopwatch.StartNew(); int sent = 0;
             void Push(byte[] d) { for (int i = 0; i < d.Length; i += 1280) { v.Vad.Feed(d.AsSpan(i, Math.Min(1280, d.Length - i))); sent += 40; while (t0.ElapsedMilliseconds < sent) Thread.Sleep(2); } }
-            await Task.Run(() => { Push(new byte[6400]); Push(pcm); Push(new byte[32000]); }); playing = false; if (!agent.Busy && latest != null) end.TrySetResult(latest);
+            await Task.Run(() => { Push(new byte[6400]); Push(pcm); Push(new byte[32000]); }); playing = false; for (int i = 0; i < 40 && !agent.Busy && latest == null; i++) await Task.Delay(100); if (!agent.Busy) end.TrySetResult(latest ?? new("(nothing was asked)", false, false, 0, 0, 0));
             var r = await end.Task.WaitAsync(TimeSpan.FromSeconds(35)); Console.WriteLine($"heard: {words}\n= {(r.Ok ? "DONE" : r.Asking ? "ASKS" : "STOPPED")} {r.Text}\n  {clock.ElapsedMilliseconds / 1000.0:0.0} s, {r.Steps + 1} model turns, {r.ThinkMs / 1000:0.0} s thinking, {core.Brain.Fallbacks} fallbacks"); return 0;
         }
         if (opt("--run") is { } goal)
@@ -102,7 +104,7 @@ static class Program
                 {
                     while (!agent.Busy) await Task.Delay(5); await Task.Delay(int.Parse(a[1])); Console.WriteLine("(person: " + act + ")"); since.Start();
                     if (a[0] == "esc") { Native.PersonEsc(); await Task.Delay(120); Native.PersonEsc(); while (agent.Busy) await Task.Delay(2); Console.WriteLine($"(stopped {since.ElapsedMilliseconds} ms after the first Esc)"); }
-                    else if (a[0] == "say") agent.Steer(a[2]);
+                    else if (a[0] == "say") { foreach (var line in a[2].Split(";;")) Console.WriteLine($"(steered: {agent.Steer(line)})"); }
                     else for (int i = 0; i < 60; i++) { Native.PersonMove(i % 20 < 10 ? 9 : -9, 2); await Task.Delay(16); }
                 });
             }
@@ -143,6 +145,9 @@ static class Program
 sealed class Core
 {
     public readonly HttpClient Http = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10), ConnectTimeout = TimeSpan.FromSeconds(6) }) { Timeout = TimeSpan.FromSeconds(25) };
-    public readonly Eyes Eyes = new(); public readonly Hands Hands; public readonly Guard Guard; public readonly Brain Brain; public readonly Apps Apps = new();
-    public Core(IStage stage) { Guard = new(Http, () => Native.LoadKey()); Hands = new(Eyes, Guard, stage, Apps); Brain = new(Http, () => Native.LoadKey(), new Groq(Http, () => Native.LoadKey("Groq"))); Hands.Craft = Brain.Craft; Hands.Sketch = Brain.Sketch; Hands.Judge = (w, s, _) => Guard.Happened(w, s); Hands.Out = new(() => new Eyes { Scope = Eyes.Scope }, Guard.Happened, stage.Alert); Guard.Warm(); }
+    public readonly Eyes Eyes = new(); public readonly Hands Hands; public readonly Guard Guard; public readonly Brain Brain; public readonly Apps Apps = new(); public readonly Ears Ears;
+    /// <summary>Asked at most once about a sentence whose words alone do not tell whether it was meant for Glide. Null when nobody answers in time.</summary>
+    public async Task<double?> ForGlide(string said, string task) => await Guard.ForGlide(said, task) ?? (Brain.UseGroq && Net.Key("Gemini") == null ? await groq.Quick("A computer assistant called Glide works the user's PC by voice. Other people may be in the room. Decide whether a sentence was said to the assistant as something it should do or answer now, not to a person, on a phone or by a video.", $"{(task == "" ? "The assistant is idle and listening." : "The assistant is busy with: " + Eyes.Clip(task, 200))}\nThe microphone heard: {Eyes.Clip(said, 300)}", default) is { } y ? y ? .85 : .1 : null : null);
+    readonly Groq groq;
+    public Core(IStage stage) { Guard = new(Http, () => Net.Key("Gemini")); Ears = new(Http, Net.Key); Hands = new(Eyes, Guard, stage, Apps); groq = new Groq(Http, () => Net.Key("Groq")); Brain = new(Http, () => Net.Key("Gemini"), groq); Hands.Craft = Brain.Craft; Hands.Sketch = Brain.Sketch; Hands.Judge = (w, s, _) => Guard.Happened(w, s); Hands.Out = new(() => new Eyes { Scope = Eyes.Scope }, Guard.Happened, stage.Alert); Guard.Warm(); }
 }

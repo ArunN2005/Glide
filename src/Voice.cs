@@ -2,16 +2,19 @@ using System.Runtime.InteropServices;
 
 namespace Glide;
 
-/// <summary>Splits microphone audio into utterances on this PC. Silence is never uploaded.</summary>
-sealed class Vad(Action begin, Action<byte[]> frame, Action end)
+/// <summary>Splits microphone audio into utterances on this PC. Silence is never uploaded. Pause fires a quarter of a second into every silence, before it is sure that the sentence is over.</summary>
+sealed class Vad(Action begin, Action<byte[]> frame, Action end, Action? pause = null)
 {
     const int Bytes = 640; // 20 ms of 16 kHz mono
-    double floor = 120; int loud, quiet, spoken; bool open; readonly Queue<byte[]> pre = new(); readonly List<byte> part = [];
+    double floor = 120; int loud, quiet, spoken; bool open; readonly Queue<byte[]> pre = new(); readonly List<byte> part = []; readonly double[] last = new double[60]; int at, known;
     public double Level { get; private set; }
+    public bool Open => open;
     public void Feed(ReadOnlySpan<byte> pcm) { foreach (var b in pcm) { part.Add(b); if (part.Count == Bytes) { One([.. part]); part.Clear(); } } }
     void One(byte[] f)
     {
         double sum = 0; var s = MemoryMarshal.Cast<byte, short>(f); foreach (var v in s) sum += (double)v * v; var rms = Math.Sqrt(sum / s.Length);
+        // Speech dips between syllables, a fan does not. So the quietest moment of the last second or so is the room itself, even while something is heard.
+        last[at++ % last.Length] = rms; known = Math.Min(known + 1, last.Length); if (known == last.Length) floor = Math.Max(floor, floor * .9 + last.Min() * .1);
         Level = Level * .6 + Math.Min(1, rms / 5000) * .4; bool voice = rms > Math.Max(260, floor * (open ? 2.0 : 3.2));
         if (!open)
         {
@@ -20,7 +23,7 @@ sealed class Vad(Action begin, Action<byte[]> frame, Action end)
             if (loud >= 5) { open = true; quiet = spoken = 0; begin(); while (pre.TryDequeue(out var p)) frame(p); }
             return;
         }
-        frame(f); spoken++; quiet = voice ? 0 : quiet + 1;
+        frame(f); spoken++; quiet = voice ? 0 : quiet + 1; if (quiet == 12) pause?.Invoke();
         // Half a second of silence ends the utterance. Capped so background noise cannot hold it open.
         if (quiet >= 26 || spoken > 1500) { open = false; loud = 0; end(); }
     }
@@ -59,48 +62,85 @@ sealed unsafe class Mic : IDisposable
     public void Dispose() { stop = true; ready.Set(); thread.Join(500); }
 }
 
-/// <summary>Streams each utterance straight into the model and starts acting at every natural pause, so work begins before a long request is finished.</summary>
+/// <summary>
+/// Listens without getting in the way. A running task goes on while someone speaks. Only when the words are known, and were meant for Glide, does anything happen:
+/// a lone "stop" stops at once, a request changes the running task or starts a new one, and everything else is forgotten.
+/// </summary>
 sealed class VoiceSession : IDisposable
 {
-    readonly Core core; readonly Agent agent; readonly System.Threading.Channels.Channel<(int Kind, byte[]? Pcm)> q = System.Threading.Channels.Channel.CreateUnbounded<(int, byte[]?)>(); Mic? mic; string heard = "", goal = ""; readonly CancellationTokenSource life = new();
-    public readonly Vad Vad; public event Action<string>? Hearing; public event Action<string>? Begun; public event Action<Outcome>? Finished; public Task Last = Task.CompletedTask;
+    enum Part { Begin, Sound, Pause, End }
+    readonly Agent agent; readonly Ears ears; readonly Func<string, string, Task<double?>> meant; readonly System.Threading.Channels.Channel<(Part Kind, byte[]? Pcm)> q = System.Threading.Channels.Channel.CreateUnbounded<(Part, byte[]?)>(); Mic? mic; readonly CancellationTokenSource life = new(); readonly object gate = new(); string held = ""; int turn;
+    public readonly Vad Vad; public Action<string>? Trace;
+    /// <summary>Words while they are spoken. Only when Glide is idle: during a task other people may be talking, and that is not put on the screen.</summary>
+    public event Action<string>? Hearing;
+    public event Action<string>? Begun; public event Action<Outcome>? Finished; /// <summary>It was not for Glide, or there was nothing to stop.</summary>
+    public event Action? Ignored; /// <summary>Someone said yes to a card. Voice cannot allow a step.</summary>
+    public event Action? NeedsClick; public event Action<string>? Trouble; public Task Last = Task.CompletedTask;
     public VoiceSession(Core core, Agent agent)
     {
-        this.core = core; this.agent = agent; core.Brain.Heard += OnHeard;
-        Vad = new(() => q.Writer.TryWrite((0, null)), p => q.Writer.TryWrite((1, p)), () => q.Writer.TryWrite((2, null)));
-        _ = Task.Run(Pump);
+        this.agent = agent; ears = core.Ears; ears.UseGroq = core.Brain.UseGroq; ears.Partly += OnPartly; meant = core.ForGlide;
+        Vad = new(() => q.Writer.TryWrite((Part.Begin, null)), p => q.Writer.TryWrite((Part.Sound, p)), () => q.Writer.TryWrite((Part.End, null)), () => q.Writer.TryWrite((Part.Pause, null)));
+        _ = Task.Run(ears.Warm); _ = Task.Run(Pump);
     }
     public void Listen() => mic = new Mic(Vad);
-    void OnHeard(string t) { heard += t; Hearing?.Invoke(heard.Trim()); }
+    void OnPartly(string t) { if (!agent.Busy) Hearing?.Invoke(Whole(t)); }
+    string Whole(string t) { lock (gate) return held == "" ? t : held + " " + t; }
+
     async Task Pump()
     {
-        bool open = false;
         try
         {
             await foreach (var (kind, pcm) in q.Reader.ReadAllAsync(life.Token))
                 try
                 {
-                    if (kind == 0)
+                    switch (kind)
                     {
-                        bool mid = agent.Busy; if (mid) { agent.Stop(); while (agent.Busy) await Task.Delay(10); }
-                        heard = ""; await core.Brain.SpeechStart((mid ? $"(You were in the middle of: {goal}. The user is speaking now. Continue that task with what they say, unless they replace or cancel it.)\n" : "The user is speaking to you now.\n") + agent.Opening(null), life.Token); if (!mid) goal = ""; open = true;
-                    }
-                    else if (kind == 1 && open) await core.Brain.Audio(pcm!, life.Token);
-                    else if (kind == 2 && open)
-                    {
-                        open = false; Begun?.Invoke(heard); string before = goal;
-                        Last = Run(before);
+                        case Part.Begin: lock (gate) turn++; await ears.Begin(life.Token); break;
+                        case Part.Sound: await ears.Hear(pcm!, life.Token); break;
+                        // Already understood as a lone "stop", and then silence: no need to wait for the end of the sentence.
+                        case Part.Pause: if (ears.Sofar != "" && Meant.Judge(ears.Sofar, agent.Now) == Ear.Stop) { Trace?.Invoke("(voice: stop)"); agent.Stop(); } break;
+                        case Part.End:
+                            if (await ears.End(life.Token) is { } said) { Said(said); break; }
+                            var sound = ears.Sound(); if (sound.Length < 9600) break;
+                            // The live line failed. Asking again takes seconds, so listening goes on meanwhile.
+                            _ = Task.Run(async () => { try { Said(await ears.Again(sound, life.Token)); } catch (BrainException e) { Trouble?.Invoke(e.Message); } catch (OperationCanceledException) { } }); break;
                     }
                 }
-                catch (BrainException e) { open = false; Finished?.Invoke(new(e.Message, false, false, 0, 0, 0)); }
-                catch (System.Net.WebSockets.WebSocketException) { open = false; Finished?.Invoke(new("The voice connection dropped. Please say that again.", false, false, 0, 0, 0)); _ = core.Brain.Warm(); }
+                catch (System.Net.WebSockets.WebSocketException) { }
         }
         catch (OperationCanceledException) { }
     }
-    async Task Run(string before)
+
+    /// <summary>A sentence is complete. If it stopped where people pause to think, the next words are waited for and joined to it.</summary>
+    void Said(string text)
     {
-        string Goal() { goal = (before == "" ? "" : before + ". Then: ") + heard.Trim(); return goal; }
-        var o = await agent.Continue(Goal, core.Brain.SpeechEnd); if (o.Ok) goal = ""; Finished?.Invoke(o);
+        if (!text.Any(char.IsLetterOrDigit)) { Ignored?.Invoke(); return; }
+        text = Whole(text); int mine; lock (gate) { held = ""; mine = turn; }
+        if (Meant.Judge(text, agent.Now) != Ear.Stop && Meant.Unfinished(text))
+        {
+            lock (gate) held = text;
+            _ = Task.Run(async () => { for (int calm = 0; ;) { await Task.Delay(100); lock (gate) { if (held != text) return; calm = Vad.Open ? 0 : calm + 1; if (calm < (turn == mine ? 15 : 50)) continue; held = ""; } await Decide(text); return; } });
+            return;
+        }
+        _ = Task.Run(() => Decide(text));
     }
-    public void Dispose() { core.Brain.Heard -= OnHeard; mic?.Dispose(); life.Cancel(); }
+    async Task Decide(string text)
+    {
+        var now = agent.Now; var ear = Meant.Judge(text, now); bool doubtful = false;
+        if (ear == Ear.Unsure)
+        {
+            // Asked once, whatever comes back. While a task runs, no clear answer means: not meant for Glide.
+            var p = await meant(text, now.Busy ? now.Goal : ""); ear = now.Busy ? p >= .7 ? Ear.Act : Ear.Aside : p < .35 ? Ear.Aside : Ear.Act; doubtful = ear == Ear.Act && !(p >= .8);
+            Trace?.Invoke($"(voice: asked, {p:0.00})");
+        }
+        Trace?.Invoke($"(voice: {(ear == Ear.Aside ? "not for Glide, forgotten" : ear.ToString().ToLowerInvariant() + ": " + text)})");
+        switch (ear)
+        {
+            case Ear.Stop: agent.Stop(); if (!now.Busy) Ignored?.Invoke(); return;
+            case Ear.Act: if (!agent.Steer(text, doubtful)) { Begun?.Invoke(text); Last = Run(text, doubtful); } return;
+            default: if (now.Card && Meant.Agrees(text)) NeedsClick?.Invoke(); else Ignored?.Invoke(); return;
+        }
+    }
+    async Task Run(string text, bool doubtful) { var o = await agent.Do(text, true, doubtful); Finished?.Invoke(o); }
+    public void Dispose() { ears.Partly -= OnPartly; mic?.Dispose(); life.Cancel(); lock (gate) held = ""; ears.Dispose(); }
 }
