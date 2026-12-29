@@ -64,7 +64,7 @@ sealed partial class Bar : Window, IStage
         new WindowInteropHelper(this).EnsureHandle(); pointer.Show(); new WindowInteropHelper(marker).EnsureHandle(); new WindowInteropHelper(ink).EnsureHandle(); Native.WatchUser();
         Task.Run(Core.Brain.Warm);
     }
-    void Exit() { Halt(); voice?.Dispose(); tray.Visible = false; tray.Dispose(); Core.Brain.Dispose(); Application.Current.Shutdown(); }
+    void Exit() { Core.Hands.Out.Stop(); Halt(); voice?.Dispose(); tray.Visible = false; tray.Dispose(); Core.Brain.Dispose(); Application.Current.Shutdown(); }
 
     // ---- showing up -----------------------------------------------------------------------------------------
 
@@ -77,7 +77,7 @@ sealed partial class Bar : Window, IStage
     }
     public void Summon()
     {
-        worked = Eyes.Front(); Native.NoActivate(h, false); Show(); Settle(); Native.Activate(h); Activate(); Input.Focus(); Input.SelectAll(); Task.Run(Core.Brain.Warm);
+        worked = Eyes.Front(); Native.NoActivate(h, false); ShowActivated = true; Show(); Settle(); Native.Activate(h); Activate(); Input.Focus(); Input.SelectAll(); Task.Run(Core.Brain.Warm);
         if (Native.LoadKey(Who) == null) ShowSetup(true);
     }
     void Toggle() { if (agent.Busy || review != null) Halt(); else if (IsVisible && IsActive) Dismiss(); else Summon(); }
@@ -193,6 +193,12 @@ sealed partial class Bar : Window, IStage
     public void Through(bool on) => Dispatcher.InvokeAsync(() => { Native.PassThrough(h, on); if (on) pointer.Leave(); });
     public void Clear() => Dispatcher.InvokeAsync(() => { if (review != null) { ring.Stop(); marker.Hide(); } });
     public void Status(string t) => Dispatcher.InvokeAsync(() => { if (agent.Busy || StopBtn.IsVisible) Hint.Text = t; });
+    /// <summary>A sound, a box on screen and a Windows notification, without taking the keyboard from whatever the user is doing.</summary>
+    public void Alert(string t) => Dispatcher.InvokeAsync(() =>
+    {
+        System.Media.SystemSounds.Asterisk.Play(); tray.ShowBalloonTip(8000, "Glide", t, System.Windows.Forms.ToolTipIcon.None); if (!IsVisible) { Native.NoActivate(h, true); ShowActivated = false; Show(); }
+        Settle(); UpdateLayout(); Native.GetWindowRect(h, out var r); ink.Card(t, null, r);
+    });
     public void Note(string t) => Dispatcher.InvokeAsync(() => Say(t));
     static void Later(double s, Action a) { var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(s) }; t.Tick += (_, _) => { t.Stop(); a(); }; t.Start(); }
     /// <summary>Steps aside when the bar itself covers what Glide is about to click.</summary>

@@ -13,6 +13,8 @@ interface IStage
     void Clear() { }
     void Status(string text) { }
     void Note(string text) { }
+    /// <summary>Something the user was waiting for has happened, perhaps long after they asked.</summary>
+    void Alert(string text) { }
     void MakeRoom(Native.RECT r) { }
     /// <summary>The person is writing in Glide's own bar, so the keyboard is theirs.</summary>
     bool Writing => false;
@@ -111,7 +113,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     public Action<string, Snap>? Early; Action<Snap>? early; string? steer() => Interrupt();
 
     // Exact shapes only. Any other line after "type" is more of the text being typed, so a poem cannot turn into clicks.
-    [GeneratedRegex(@"^(enter|look|read|wait|copy|redraw|pause|resume|(copy|redraw|wait|find|note|ask|done|open|go|switch|draw|play|say|watch|back|style|arrow|box) \S.*|tabs (\d|\S+\.\S).*|tab (\d+|next|previous|first|last|[""\u201c].*)|close (this|others|last \d+|\d+|[""\u201c]).*|(side|stack) .+\|.+|clear|(click|double|right|type|set|point|scroll) (#?\d|[""\u201c]).*|clickat \d.*|drag \d.*|scroll (up|down).*|key [\w+=,./;\[\]`-]+)$")] private static partial Regex Shape();
+    [GeneratedRegex(@"^(enter|look|read|wait|copy|redraw|pause|resume|unwatch|(notify|copy|redraw|wait|find|note|ask|done|open|go|switch|draw|play|say|watch|back|style|arrow|box) \S.*|tabs (\d|\S+\.\S).*|tab (\d+|next|previous|first|last|[""\u201c].*)|close (this|others|last \d+|\d+|[""\u201c]).*|(side|stack) .+\|.+|clear|(click|double|right|type|set|point|scroll) (#?\d|[""\u201c]).*|clickat \d.*|drag \d.*|scroll (up|down).*|key [\w+=,./;\[\]`-]+)$")] private static partial Regex Shape();
     [GeneratedRegex(@"^type (#?\d+|[""\u201c][^""\u201d]+[""\u201d]) ")] private static partial Regex TypeLine();
     public static List<string> Split(string lines)
     {
@@ -191,6 +193,8 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             case "play": return await Play(arg, ct);
             case "back": return await Back(arg, ct);
             case "watch": return await Watch(arg, ct);
+            case "notify": return Notify(arg);
+            case "unwatch": Out.Stop(); Confirmed = true; return "ok, no longer watching";
             case "say" or "arrow" or "box" or "clear" or "point": return await Explain(verb, arg, ct);
             case "style": { var p = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries); if (p.Length == 0) throw No("needs a background colour"); stage.Style(p[0], p.Length > 1 ? p[1] : ""); return "ok"; }
             case "circle":

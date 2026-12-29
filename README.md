@@ -53,7 +53,8 @@ Ask *"where do I search here?"* and Glide points instead of clicking. Marks foll
 | "go back to that page from earlier" | Remembers about three hours, in memory only |
 | "open 4 tabs", "open 2 tabs side by side" | Does it at once, without asking the AI |
 | "put YouTube and the calculator side by side" | Arranges two to four pages or apps |
-| "tell me when the download finishes" | Watches the window (new, lightly tested) |
+| "tell me when the order is ready" | Watches that window in the background while you carry on |
+| "tell me when the download finishes", "remind me in 10 minutes to stretch" | Waits without using the AI |
 
 Change your mind halfway? Just say so while it works.
 

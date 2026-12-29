@@ -30,6 +30,24 @@ static partial class Quick
     /// <summary>A second instruction, or a condition. Then the request is not a short one, whatever it starts with.</summary>
     [GeneratedRegex(@"\b(then|after|afterwards|until|unless|instead|except|before|if|when|while|don'?t|do not|never|not|without|also)\b|[,;]|\band\s+(open|click|play|tell|show|find|read|go|pick|choose|send|write|get|give|buy|add|save|copy|download|compare|let|see|check|watch|close|summari[sz]e|explain|pause|scroll|select|press|make|put|draw|take|look|search|order|book|say|type|sort|filter)\b", RegexOptions.IgnoreCase)] private static partial Regex More();
 
+    [GeneratedRegex(@"^(?:tell|let|notify|alert|ping|warn|remind) me (?:know )?(?:when|once|as soon as|if|the moment)\s+(.+)$", RegexOptions.IgnoreCase)] private static partial Regex TellMe();
+    [GeneratedRegex(@"^(?:(?:the|my|this|that|all)\s+)*(?:file\s+)?downloads?\s+(?:(?:is|are|has|have|gets?)\s+)?(?:finish(?:es|ed)?|done|completed?s?|over|ready|ends?|ended)$", RegexOptions.IgnoreCase)] private static partial Regex Download();
+    [GeneratedRegex(@"^(?:remind|tell|notify|alert) me in (\d+|[a-z]+|half an|an)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)(?:\s+(?:to|that|about)\s+(.+))?$|^(?:set|start)(?: a| me a)? (?:timer|alarm) (?:for|of) (\d+|[a-z]+|half an|an)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.IgnoreCase)] private static partial Regex Timer();
+    [GeneratedRegex(@"^(?:stop|cancel|end) (?:all )?(?:the )?(?:watching|waiting|timers?|reminders?)(?: (?:it|that|this|the (?:page|screen)))?$", RegexOptions.IgnoreCase)] private static partial Regex Unwatch();
+
+    /// <summary>Things to wait for in the background.</summary>
+    static Plan? Later(string g, Snap s)
+    {
+        Match m; if (Unwatch().IsMatch(g)) return new("unwatch", "No longer watching.");
+        if ((m = Timer().Match(g)).Success)
+        {
+            string n = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[4].Value, unit = (m.Groups[2].Success ? m.Groups[2].Value : m.Groups[5].Value).ToLowerInvariant(), about = m.Groups[3].Value; double k = n.ToLowerInvariant() switch { "half an" => .5, "an" or "a" => 1, "fifteen" => 15, "twenty" => 20, "thirty" => 30, _ => Count(n) }; if (k <= 0) return null;
+            double secs = k * (unit[0] == 's' ? 1 : unit[0] == 'm' ? 60 : 3600); return secs > 86400 ? null : new($"notify in {secs:0} {about}".Trim(), $"Okay, I'll remind you in {n} {unit}.");
+        }
+        if (!(m = TellMe().Match(g)).Success) return null; var what = m.Groups[1].Value; if (Download().IsMatch(what)) return new("notify download", "Okay, I'll tell you when the download finishes.");
+        return s.Hwnd == default || s.Secret || s.Outside || Regex.IsMatch(what, @"\b(then|after|unless|instead|also)\b|[,;]|\band\s+(open|click|play|send|press|close|pause|go|buy|download|reply|refresh)\b|\b(e-?mail|mail|message|text|call|whatsapp)\b.*\b(arrives?|comes?|from)\b|\b\d{1,2}(:\d\d)? ?(am|pm|o'?clock)\b", RegexOptions.IgnoreCase) ? null : new("notify " + what, "Okay, I'm watching this window. I'll tell you.");
+    }
+
     static string? Place(string s, Apps apps, bool web)
     {
         s = Regex.Replace(s.Trim(), @"^(?:the|my)\s+", "", RegexOptions.IgnoreCase).Trim(); if (s == "") return null;
@@ -45,6 +63,7 @@ static partial class Quick
 
     static Plan? Rule(string g, Snap s, Apps apps)
     {
+        if (Later(g, s) is { } later) return later;
         bool web = Eyes.IsBrowser(s.App); Match m;
         if (CloseRest().IsMatch(g)) return web ? new("close others", "Closed the other tabs.") : null;
         if ((m = Beside().Match(g)).Success || (m = Beside2().Match(g)).Success)
@@ -110,12 +129,14 @@ static partial class Quick
     public static void SelfTest()
     {
         var apps = new Apps(); Node B(int id, string role, string name, int y, bool edit = false) => new() { Id = id, Role = role, Name = name, Interactive = true, Editable = edit, R = new() { L = 10, T = y, R = 200, B = y + 20 } };
-        var page = new Snap { App = "chrome", Title = "Shop", Nodes = [B(1, "edit", "Address and search bar", 40, true), B(2, "document", "Shop", 90), B(3, "edit", "Search products", 120, true), B(4, "tab", "Reviews", 300)] };
+        var page = new Snap { Hwnd = 1, App = "chrome", Title = "Shop", Nodes = [B(1, "edit", "Address and search bar", 40, true), B(2, "document", "Shop", 90), B(3, "edit", "Search products", 120, true), B(4, "tab", "Reviews", 300)] };
         (string Say, string? Do)[] c = [
             ("open youtube", "go youtube.com"), ("go to gmail", "go mail.google.com"), ("open the github website", "go github.com"), ("Glide, please open wikipedia", "go wikipedia.org"), ("open youtube, wikipedia and github", "tabs youtube.com wikipedia.org github.com"), ("open youtube and gmail in separate tabs", "tabs youtube.com mail.google.com"), ("open reddit, youtube in new tabs please", "tabs reddit.com youtube.com"), ("open github and example.com", "tabs github.com example.com"),
             ("put youtube and wikipedia side by side", "side youtube.com | wikipedia.org"), ("open youtube and gmail side to side", "side youtube.com | mail.google.com"), ("put this and the calculator side by side", "side this | Calculator"), ("put this page and youtube next to each other", "side this | youtube.com"), ("show the tea tab and the coffee tab side by side", "side \"tea\" | \"coffee\""), ("put youtube next to wikipedia", "side youtube.com | wikipedia.org"), ("open youtube, reddit and github side by side", "side youtube.com | reddit.com | github.com"),
             ("close the coffee tab", "close \"coffee\""), ("close all the other tabs", "close others"), ("close other tabs", "close others"), ("close every tab except this one", "close others"), ("go to the coffee tab", "tab \"coffee\""), ("switch to my gmail tab", "tab \"gmail\""),
             ("search for wireless keyboards", "type 3 wireless keyboards\nenter"), ("search for salt and pepper grinders", "type 3 salt and pepper grinders\nenter"), ("search youtube for how to tie a tie", "go youtube.com/results?search_query=how%20to%20tie%20a%20tie"), ("search cute cats on youtube", "go youtube.com/results?search_query=cute%20cats"), ("search for ada lovelace on wikipedia", "go en.wikipedia.org/w/index.php?search=ada%20lovelace"), ("google best pizza in pune", "go google.com/search?q=best%20pizza%20in%20pune"), ("zoom in", "key ctrl+plus"), ("reopen closed tab", "key ctrl+shift+t"),
+            ("tell me when the download finishes", "notify download"), ("let me know when my downloads are done", "notify download"), ("tell me when the order is ready", "notify the order is ready"), ("remind me in 10 minutes to stretch", "notify in 600 stretch"), ("set a timer for five minutes", "notify in 300"), ("remind me in half an hour to call mum", "notify in 1800 call mum"), ("stop watching", "unwatch"),
+            ("tell me when the ad ends and click skip", null), ("tell me when I get an email from Sam", null), ("tell me when it is 5 pm", null), ("tell me about tea", null), ("when the video ends, close the tab", null),
             // Not clear enough, or more than one thing: these belong to the model.
             ("don't close the coffee tab", null), ("close the coffee tab and open youtube", null), ("close the coffee and tea tabs", null), ("get rid of that coffee thing", null), ("search for shoes and open the first result", null), ("search for shoes then sort by price", null), ("search for a good laptop, compare prices", null), ("open youtube and play some music", null), ("open youtube and search for cats", null), ("open the youtube video about cats", null), ("open my email", null), ("open wikipedia and tell me about tea", null),
             ("put youtube and my notes side by side", null), ("put the sofa and the lamp side by side", null), ("open the reviews tab", null), ("go to the second tab", "tab 2"), ("close the last tab", null), ("open github and the second result", null), ("google is slow today, why", null), ("search my email for invoices", null), ("open amazon and buy a kettle", null), ("open youtube if it is not open", null), ("side by side", null), ("open netflix after this", null), ("look for my keys", null), ("open youtube and youtube side by side", null), ("play youtube", null), ("search", null), ("open google", "go google.com"), ("open google maps", "go maps.google.com")];

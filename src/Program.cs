@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 namespace Glide;
 
 /// <summary>Tests only: a person who reads the card, moves the mouse and allows the step.</summary>
+sealed class Hears : IStage { public void Alert(string text) => Console.WriteLine($"(alert at {DateTime.Now:HH:mm:ss.f}: {text})"); }
 sealed class Approves : IStage
 {
     public async Task<bool> Review(string what, CancellationToken ct) { Console.WriteLine($"(card: Glide is about to {what})"); for (int i = 0; i < 12; i++) { Native.PersonMove(i % 2 == 0 ? 12 : -12, 3); await Task.Delay(15, ct); } Console.WriteLine("(person: Allow)"); return true; }
@@ -31,7 +32,7 @@ static class Program
         if (args[0] == "--try-keys") { int n = Native.TakeKeys(args[1], "Trial"); bool ok = Native.LoadKey("GeminiTrial") != null && Native.LoadKey("GeminiTrial") == Native.LoadKey(); Native.SaveKey("", "GeminiTrial"); Native.SaveKey("", "GroqTrial"); Console.WriteLine($"{n} keys taken, match {ok}, file left {File.Exists(args[1])}"); return 0; } // tests only
         if (args[0] == "--timings") { Console.WriteLine(Meter.Report()); return 0; }
         if (args[0] == "--selftest") { Sensitive.SelfTest(); Private.SelfTest(); Agent.SelfTest(); Quick.SelfTest(); return 0; }
-        var tells = opt("--marks") != null ? new Tells(new Eyes()) : null; var core = new Core(opt("--person") == "approve" ? new Approves() : tells ?? (IStage)new Quiet()); if (opt("--scope") is { } sc) core.Eyes.Scope = new Regex(sc); if (opt("--engine") == "groq") core.Brain.UseGroq = true;
+        var tells = opt("--marks") != null ? new Tells(new Eyes()) : null; var core = new Core(opt("--person") == "approve" ? new Approves() : tells ?? (IStage)new Hears()); core.Hands.Out.Trace = Console.WriteLine; if (opt("--scope") is { } sc) core.Eyes.Scope = new Regex(sc); if (opt("--engine") == "groq") core.Brain.UseGroq = true;
         if (opt("--prove") is { } cases)
         {
             // Scores made-up endings with the real checker, using the same words the app uses when finishing early.
@@ -110,6 +111,7 @@ static class Program
                 Console.WriteLine("> " + g); var o = await agent.Do(g.Trim());
                 Console.WriteLine($"= {(o.Ok ? "DONE" : o.Asking ? "ASKS" : "STOPPED")} {o.Text}\n  {o.Seconds:0.0} s, {o.Steps + 1} model turns, {o.ThinkMs / 1000:0.0} s thinking, {core.Brain.Fallbacks} fallbacks");
             }
+            for (int i = 0; i < 400 && core.Hands.Out.Count > 0; i++) await Task.Delay(100); // whatever it promised to watch for
             return 0;
         }
         // One process, many commands on stdin: lets the test suite run without paying start-up each time.
@@ -142,5 +144,5 @@ sealed class Core
 {
     public readonly HttpClient Http = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10), ConnectTimeout = TimeSpan.FromSeconds(6) }) { Timeout = TimeSpan.FromSeconds(25) };
     public readonly Eyes Eyes = new(); public readonly Hands Hands; public readonly Guard Guard; public readonly Brain Brain; public readonly Apps Apps = new();
-    public Core(IStage stage) { Guard = new(Http, () => Native.LoadKey()); Hands = new(Eyes, Guard, stage, Apps); Brain = new(Http, () => Native.LoadKey(), new Groq(Http, () => Native.LoadKey("Groq"))); Hands.Craft = Brain.Craft; Hands.Sketch = Brain.Sketch; Hands.Judge = (w, s, _) => Guard.Happened(w, s); Guard.Warm(); }
+    public Core(IStage stage) { Guard = new(Http, () => Native.LoadKey()); Hands = new(Eyes, Guard, stage, Apps); Brain = new(Http, () => Native.LoadKey(), new Groq(Http, () => Native.LoadKey("Groq"))); Hands.Craft = Brain.Craft; Hands.Sketch = Brain.Sketch; Hands.Judge = (w, s, _) => Guard.Happened(w, s); Hands.Out = new(() => new Eyes { Scope = Eyes.Scope }, Guard.Happened, stage.Alert); Guard.Warm(); }
 }

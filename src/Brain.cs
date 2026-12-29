@@ -45,7 +45,9 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
         copy [WHICH PICTURE]         copy a picture that is open in another window into the drawing program, exactly, stroke by stroke with its true colours. For "draw this", "copy this", "draw exactly this"
         redraw [WHICH PICTURE]       the same as a quicker, simpler version with few colours
         play GOAL                    win or play a game, or do any fast or repetitive clicking or typing job on the page. It writes and runs its own program, so never play move by move
-        watch CONDITION              keep an eye on this window until something happens, for "tell me when..."
+        notify CONDITION             for "tell me when...": keeps watching this window in the background and tells the user by itself. Then finish at once. notify "EXACT WORDS" waits for those words to appear. notify download waits for downloads. notify in 300 TEXT is a timer in seconds
+        watch CONDITION              only for "when X happens, do Y": waits here, then you go on with Y. Also takes "EXACT WORDS"
+        unwatch                      stop all background watching
         look                         get a picture, only when the list lacks what you need (canvases, images)
         clickat X Y WHAT / drag X1 Y1 X2 Y2    0-1000 within the last picture
         point N TEXT                 arrow, frame and label on a control, to show the user something. Several in one call are numbered as steps

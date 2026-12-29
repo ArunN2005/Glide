@@ -51,18 +51,17 @@ sealed partial class Hands
         while (Native.UserEdits == edits && sw.Elapsed.TotalSeconds < 120) { if (Interrupt() != null) return "interrupted"; await Task.Delay(60, ct); }
         if (Native.UserEdits == edits) return "the user has not done it after two minutes"; await Task.Delay(250, ct); await Settle(before, 900, ct); seen = Native.UserEdits; work = Now.Hwnd; stage.Wipe(); pointing = 0; return "ok, the user did something, see the screen";
     }
-    /// <summary>Watches cheaply: the model is only asked when something on screen really changed.</summary>
+    public Lookout Out = null!;
+    /// <summary>For "when X happens, do Y": the task itself waits, then carries on.</summary>
     async Task<string> Watch(string what, CancellationToken ct)
     {
-        var sw = Stopwatch.StartNew(); int last = 0; long asked = -5000; var h = Now.Hwnd; stage.Status("Watching for " + Eyes.Clip(what, 40));
-        while (sw.Elapsed.TotalMinutes < 45)
-        {
-            if (Interrupt() != null) return "interrupted"; if (!Native.IsWindow(h)) return "that window was closed"; var s = eyes.Look(h); if (s.Secret) throw No(Sensitive.Why);
-            var text = s.Full() + "\n" + eyes.Text(h, 3000); int hash = text.GetHashCode();
-            if (hash != last && sw.ElapsedMilliseconds - asked > 1500) { last = hash; asked = sw.ElapsedMilliseconds; if (await Judge(what, Private.Clean(text), ct) is > .85) { Now = s; return "ok, it happened: " + what; } }
-            await Task.Delay(400, ct);
-        }
-        return "it did not happen within 45 minutes";
+        stage.Status("Watching for " + Eyes.Clip(what, 40)); if (Now.Secret) throw No(Sensitive.Why); var r = await Lookout.Screen(eyes, Now.Hwnd, what, (w, s) => Judge(w, s, ct), () => Interrupt() != null ? "interrupted" : null, Trace, ct); Now = eyes.Look();
+        return r.StartsWith("It happened") || r.StartsWith("It's there") ? "ok, " + r : r;
+    }
+    /// <summary>For "tell me when X": waits in the background, so the user can go on using Glide.</summary>
+    string Notify(string what)
+    {
+        if (Now.Secret && !Regex.IsMatch(what, @"^(in \d|download)")) throw No(Sensitive.Why); var r = Out.Start(what, Now.Hwnd); if (r.StartsWith("FAILED")) throw No(r.Replace("FAILED: ", "")); Confirmed = true; return "ok, watching in the background. The user will be told, so finish now";
     }
 
     /// <summary>For windows that list almost nothing: the words visible in them, read from the pixels.</summary>
