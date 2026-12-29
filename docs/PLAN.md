@@ -31,7 +31,7 @@ No code was copied from any of them, and none of it was run. Only ideas are used
 2. **Local rules decide who was meant**, one small question to a checking model if unsure, and "keep working" if still unsure. (Benson, lexmount/glide.)
 3. **A step without effect counts as a failed step**, whatever its kind. That is the root of "scrolled to the top ten times". (lexmount/glide, OpenSky.)
 4. **Every step and every wait has a limit.** Today a Windows call to a hung program can block for ever. I think that is why arranging windows sometimes never finished, but nobody has proven it. (NanoSkydive's deadlines.)
-5. **An answer that comes after a cancel is thrown away with its connection.** Reading the code I found that today it could be taken as the answer to the *next* request.
+5. **An answer that comes after a cancel is thrown away with its connection.** Reading the code I found that today it could be taken as the answer to the *next* request. (Checked later against the old version with a fake AI: it was.)
 6. **A local check of claims** ("paused", "sent", a number) against what the screen says, before and besides the model's check. (Benson.)
 7. **"First X, then Y"**: when X is simple, do it without AI and give the model only Y. Fewer requests, and the weaker model has less to get wrong.
 
@@ -58,3 +58,11 @@ No code was copied from any of them, and none of it was run. Only ideas are used
 - **On Windows in GitHub Actions**: build, self-tests, and the browser test without AI if the machine's desktop allows it.
 - **With the fake AI**: the real app against scripted answers, also on Windows in Actions.
 - **Not testable here**: real microphones, real rooms, real AI models and the owner's PC. The pull request says so for each item.
+
+## What became of it
+
+- **Done and tested on Windows with a fake AI**: items 1 to 4, and the settling part of item 5.
+- **Measured**: on a page with a running clock and a moving advert, opening it took 6.4 s before and 0.8 s after. Calm pages take as long as before.
+- **Done, but tried only in a small way**: the shorter prompt (its length is tested, not whether the real models work as well with it), other languages, many tabs, high display scaling.
+- **Not done**: several real monitors, real microphones, real AI models. Nobody has measured yet whether whole real tasks are quicker.
+- **Still unproven**: why arranging windows twice never finished. One call that could wait for ever is gone and every step now has a limit, so it should end either way, but the original case could not be repeated.

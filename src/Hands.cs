@@ -46,7 +46,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     public string Goal = "";
     /// <summary>Set when the person speaks or types a new instruction: stop at the next step boundary.</summary>
     public Func<string?> Interrupt = () => null;
-    readonly HashSet<string> failed = []; readonly Dictionary<string, int> tries = [];
+    readonly HashSet<string> failed = []; readonly Dictionary<string, int> tries = []; readonly HashSet<string> once = [];
     /// <summary>Set when the request is a search and nothing more: its words. Results is true once results with those words are on screen.</summary>
     public string? Sought; public bool Results; bool searched;
     [GeneratedRegex(@"^\s*([a-z]+)\s*(.*)$", RegexOptions.IgnoreCase)] private static partial Regex Cmd();
@@ -54,7 +54,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     sealed class Stop(string why) : Exception(why);
     static Stop No(string why) => new(why);
 
-    public void Fresh(bool light = false) { this.light = light; failed.Clear(); tries.Clear(); told.Clear(); approved.Clear(); settled.Clear(); written = 0; ended = ""; Results = searched = false; Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = light ? eyes.Sketch() : eyes.Look(); Visit(); work = Now.Hwnd; worked = Now.App; seen = Native.UserEdits; looked = light ? 0 : Environment.TickCount64; }
+    public void Fresh(bool light = false) { this.light = light; failed.Clear(); tries.Clear(); once.Clear(); told.Clear(); approved.Clear(); settled.Clear(); written = 0; ended = ""; Results = searched = false; Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = light ? eyes.Sketch() : eyes.Look(); Visit(); work = Now.Hwnd; worked = Now.App; seen = Native.UserEdits; looked = light ? 0 : Environment.TickCount64; }
     /// <summary>The screen was read a moment ago for this very request and nothing has been done since, so it need not be read again.</summary>
     public bool JustLooked => Environment.TickCount64 - looked < 500 && Native.UserEdits == seen && Eyes.Front() == Now.Hwnd; long looked;
 
@@ -89,12 +89,14 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             var m = Cmd().Match(steps[i]); if (!m.Success) { log.AppendLine($"{steps[i]} -> not an action"); continue; }
             string verb = m.Groups[1].Value.ToLowerInvariant(), arg = m.Groups[2].Value.Trim();
             if (Interrupt() is { } why) { log.AppendLine(why); break; }
-            await GiveWay(log, ct); if (Question != asked) break; if (i > 0 && Gone(log)) break; if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
+            await GiveWay(log, ct); if (Question != asked || Gone(log)) break; if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
             // Success is only claimable from a screen seen after the last action, never in the same breath.
             if (verb == "done" && acted) { if (arg != "") Claim = arg; log.AppendLine("done -> not proven by the screen yet. Look at it below: do what is missing, or finish now with the true result."); break; }
             // A step that failed on this exact screen will fail again. Demand a different approach.
             var mark = verb + " " + arg + "@" + Now.Hash;
             if (failed.Contains(mark)) { log.AppendLine($"{steps[i]} -> already failed on this same screen, try a different way"); break; }
+            // A picture is not drawn twice, three tabs do not become six: one request, one time.
+            bool single = verb is "draw" or "copy" or "redraw" or "play" or "tabs" or "notify"; if (single && once.Contains(verb + " " + arg)) { log.AppendLine($"{steps[i]} -> not done again: this was already done in this task, and it worked. Go on with the rest, or finish with done"); Trace?.Invoke($"    {steps[i]}  ->  not repeated"); break; }
             // Neither does repeating what had no effect, or asking again for what was just given.
             var same = verb + " " + arg + "@" + Now.Gist; if (tries.GetValueOrDefault(same) >= Enough(verb, arg)) { log.AppendLine($"{steps[i]} -> not done again: on this same screen it already {(verb is "read" or "find" or "look" ? "gave you all it can, see above" : "had no effect")}. {Instead(verb)}"); Trace?.Invoke($"    {steps[i]}  ->  not repeated"); break; }
             // The search has been sent off. What would now be opened was not asked for, unless there is nothing to show and the way there goes on.
@@ -113,8 +115,10 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
                 Trace?.Invoke($"    {steps[i]}  ->  {Eyes.Clip(r, 160)}  ({sw.ElapsedMilliseconds} ms)");
                 log.AppendLine($"{steps[i]}{(touched != null ? $" ({touched})" : "")} -> {r}");
                 if (verb is "click" or "double" or "enter" or "open" or "go" or "switch" or "back" or "key") Visit();
+                if (single && r.StartsWith("ok")) once.Add(verb + " " + arg);
                 if (Sought != null && r.StartsWith("ok") && (verb == "go" || written > 0 && (verb is "enter" or "click"))) { searched |= verb != "click" || Regex.IsMatch(touched ?? "", "^(button|splitbutton|image) \"(|go|search.*|find.*|submit|ok|enter|suche.*|buscar.*|rechercher.*)\"$", RegexOptions.IgnoreCase); Results |= Shows(Sought); }
                 acted |= verb is not ("say" or "arrow" or "box" or "clear" or "style" or "note" or "point" or "read" or "find" or "look");
+                if (Finished == null && Question == null && Gone(log)) break;
                 if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
                 if (Finished != null || Question != null) break;
             }
