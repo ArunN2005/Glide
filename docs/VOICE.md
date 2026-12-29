@@ -42,7 +42,7 @@ That is a hint in favour of the Gemini family, and no more than a hint. Glide al
 ### The choice
 
 - **With Gemini: the live line.** Free with the key you have, writes while you speak, takes noise and short replies by its own description, and keeps speech apart from the task.
-- **With Groq: Whisper large v3**, the more accurate of the two, then turbo. Your voice stays with Groq; it is not sent to Google. Every sentence near the microphone costs one of the day's requests, also the ones not meant for Glide. If you leave the microphone on in company, Gemini is the better engine.
+- **With Groq: Whisper large v3**, the more accurate of the two, then turbo. The sound goes only to Groq. If you have set a Gemini key as well, the words of a sentence that is unclear go to Google's checking model. Every sentence near the microphone costs one of the day's requests, also the ones not meant for Glide. If you leave the microphone on in company, Gemini is the better engine.
 - **No new provider.** None showed a clear gain for Indian English, and each needs another account.
 
 **Telling speakers apart** (diarization) is not used. The live service cannot do it, and the best systems on the Scribie recordings still put about a quarter of the speech down to the wrong person. Glide goes by *what* is said instead.
