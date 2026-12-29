@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/banner.png" alt="Glide. Say what you want done. Your PC does it, while you watch." width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/ArunN2005/Glide/releases/latest"><img src="https://img.shields.io/github/v/release/ArunN2005/Glide?style=flat-square&color=f2692b&labelColor=1b1d20" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/version-1.0.0-f2692b?style=flat-square&labelColor=1b1d20" alt="Version 1.0.0">
   <a href="https://github.com/ArunN2005/Glide/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ArunN2005/Glide/build.yml?style=flat-square&labelColor=1b1d20" alt="Build status"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-f2692b?style=flat-square&labelColor=1b1d20" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/.NET%208-C%23-f2692b?style=flat-square&labelColor=1b1d20" alt=".NET 8, C#">
@@ -10,7 +10,7 @@
 Glide is a small Windows app that uses your PC for you. Press **Ctrl+Shift+Space**, type or say what you want, and it moves the mouse, clicks and types in the apps and browser you already have open.
 
 <p align="center">
-  <a href="https://github.com/ArunN2005/Glide/releases/latest"><b>Download for Windows</b></a> · <a href="#get-started">Get started</a> · <a href="#how-it-works">How it works</a> · <a href="docs/DETAILS.md">All the details</a>
+  <a href="#get-started"><b>Get started</b></a> · <a href="#how-it-works">How it works</a> · <a href="docs/DETAILS.md">All the details</a>
 </p>
 
 ## It copies pictures by hand
@@ -57,12 +57,41 @@ Change your mind halfway? Just say so while it works.
 
 ## Get started
 
-1. Download the zip from [Releases](https://github.com/ArunN2005/Glide/releases/latest), right-click it and choose **Extract All**.
-2. Open **Glide.exe**. Windows may warn you because the app isn't signed: choose **More info**, then **Run anyway**.
-3. Paste a free key from [Google AI Studio](https://aistudio.google.com/apikey). A [Groq](https://console.groq.com/keys) key is optional.
-4. Press **Ctrl+Shift+Space** and ask for something.
+You need 64-bit Windows 10 (2004 or newer) or 11, [Git](https://git-scm.com/downloads/win), and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) or newer.
 
-You need 64-bit Windows 10 (2004 or newer) or 11, and internet. Nothing else to install.
+**1. Get the code and build it**
+
+```powershell
+git clone https://github.com/ArunN2005/Glide
+cd Glide
+dotnet publish -c Release -o app
+```
+
+**2. Get your own free key**
+
+Create one at [Google AI Studio](https://aistudio.google.com/apikey) and copy it. Glide comes without a key, so it can't do much until you add yours.
+
+**3. Start Glide and add the key**
+
+```powershell
+.\app\Glide.exe
+```
+
+Paste the key into the box that opens and click **Save**. If the box isn't there, click the gear. Glide checks the key and keeps it in Windows Credential Manager, not in a file.
+
+**4. Ask for something**
+
+Press **Ctrl+Shift+Space** and try *"open Paint and draw a cat"*.
+
+<details>
+<summary>Optional: add a Groq key too</summary>
+
+Create one at [console.groq.com](https://console.groq.com/keys). In Glide, click **Gemini** beside the microphone to switch to **Groq**, then paste and save it the same way. With both keys, Groq also writes the game programs while you use Gemini.
+
+</details>
+
+> [!WARNING]
+> Your key is yours alone. Don't put it in the code, a commit or a zip you share.
 
 ## You stay in charge
 
@@ -109,17 +138,9 @@ flowchart LR
 
 </details>
 
-## Build it
+## Tests
 
-You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) or newer.
-
-```powershell
-git clone https://github.com/ArunN2005/Glide
-cd Glide
-dotnet publish -c Release -o app
-```
-
-The tests in `tests/` drive a real browser with your real mouse, so let go of it while they run. They need Node 22 and Chrome.
+`sh check.sh` builds, and `sh check.sh core` builds and tests. The tests drive a real browser with your real mouse, so let go of it while they run. They need Node 22 and Chrome.
 
 ## Not there yet
 
