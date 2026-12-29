@@ -18,7 +18,7 @@ static class Trial
             var j = Net.Parse(line); if (j == null) continue; var sw = Stopwatch.StartNew(); string got; using var ct = new CancellationTokenSource(); if (j.Num("cancel") is { } ms) ct.CancelAfter((int)ms);
             try
             {
-                if (j.Str("next") is { } n) got = (await brain.Next(n, null, ct.Token, j.Str("whole"))).Replace("\n", " | ") + " via " + brain.Via;
+                if (j.Str("next") is { } n) got = (await brain.Next(n, null, ct.Token, j.Str("whole") is { } full ? () => full : null)).Replace("\n", " | ") + " via " + brain.Via;
                 else if (j.Str("sketch") is { } s) { var all = ""; double first = 0; await brain.Sketch("rules", s, p => { if (first == 0) first = sw.ElapsedMilliseconds; all += p; }, ct.Token); got = $"{all} first {first:0}"; }
                 else if (j.Str("craft") is { } c) got = await brain.Craft("rules", c, null, false, ct.Token);
                 else if (j.Num("hear") is { } h) { ears.UseGroq = brain.UseGroq; if (j.Yes("warm")) await ears.Warm(); await ears.Begin(ct.Token); for (int i = 0; i < h / 20; i++) await ears.Hear(new byte[640], ct.Token); got = await ears.End(ct.Token) is { } t ? "live: " + t : "again: " + await ears.Again(ears.Sound(), ct.Token); }

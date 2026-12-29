@@ -3,7 +3,7 @@ import {spawn,execFileSync} from 'node:child_process';import fs from 'node:fs';i
 const yes=[.95],go=(page,goal,live,extra={},script={})=>({page,args:['--run',goal,...(extra.person?['--person',extra.person]:[])],script:{live,check:yes,risky:[.05],http:[{dead:true}],...script},...extra});
 const count=(r,k)=>r.log.filter(x=>x[0]===k).length,end=(r,re)=>re.test((/= (DONE|ASKS|STOPPED).*/.exec(r.o)||[''])[0]);
 // Another program's window: one that hangs, or one that closes itself.
-let other;const win=(kind,ms)=>async()=>{const f=path.resolve('obj/stuck.exe');if(!fs.existsSync(f))execFileSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/target:winexe','/out:'+f,'tests\stuck.cs']);other=spawn(f,[kind,String(ms)]);await new Promise(r=>other.stdout.once('data',r));await wait(kind==='stuck'?ms+400:300)},shut=()=>other?.kill();
+let other;const win=(kind,ms)=>async()=>{const f=path.resolve('obj/stuck.exe');if(!fs.existsSync(f))execFileSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/target:winexe','/out:'+f,path.join('tests','stuck.cs')]);other=spawn(f,[kind,String(ms)]);await new Promise(r=>other.stdout.once('data',r));await wait(kind==='stuck'?ms+400:300)},shut=()=>other?.kill();
 const T=[
  ['top again and again',go('faults.html','how much is the blue kettle?',['scroll down','scroll up far','scroll up far','scroll up far','read','done The blue kettle costs 34 dollars.']),r=>!end(r,/DONE .*34/)?'no answer':count(r,'attop')>1?'went to the top '+count(r,'attop')+' times':true],
  ['back and forth without end',go('faults.html','find the green kettle',i=>i%2?'scroll down far':'scroll up far',{secs:45}),r=>end(r,/STOPPED I got stuck/)&&r.f.of('live').length<14||`${r.f.of('live').length} requests`],

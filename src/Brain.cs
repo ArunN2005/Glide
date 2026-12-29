@@ -162,10 +162,10 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
     // ---- one step --------------------------------------------------------------------------------------------
 
     /// <summary>Sends what happened and what is on screen, returns the next action lines. The message lists only what changed; whole is the same with everything, for a listener that has not seen the screen before.</summary>
-    public async Task<string> Next(string message, byte[]? picture, CancellationToken ct, string? whole = null)
+    public async Task<string> Next(string message, byte[]? picture, CancellationToken ct, Func<string>? whole = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew(); Calls++; string? act = null;
-        if (useGroq) { act = await groq.Next(Slim(Rules, turns, whole ?? message), turns, whole ?? message, picture, ct); Via = groq.Via; Remember(message, act); LastMs = sw.Elapsed.TotalMilliseconds; return act; }
+        if (useGroq) { act = await groq.Next(Slim(Rules, turns, message), turns, whole?.Invoke() ?? message, picture, ct); Via = groq.Via; Remember(message, act); LastMs = sw.Elapsed.TotalMilliseconds; return act; }
         if (!Live && Warm() is { IsCompleted: false } c) await Task.WhenAny(c, Task.Delay(1500, ct));
         ct.ThrowIfCancellationRequested();
         if (Live)
@@ -174,11 +174,11 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
             using var both = CancellationTokenSource.CreateLinkedTokenSource(ct); bool settled = false; int patience = Environment.TickCount64 - wire!.LastHeard > 60000 ? 1500 : 2400;
             try
             {
-                var live = Quietly(OverLive(wire == told ? message : whole ?? message, picture, both.Token));
+                var live = Quietly(OverLive(wire == told ? message : whole?.Invoke() ?? message, picture, both.Token));
                 if (await Task.WhenAny(live, Task.Delay(patience, ct)) == live) { act = await live; settled = act != null; }
                 else
                 {
-                    ct.ThrowIfCancellationRequested(); var spare = Quietly(OverHttp(whole ?? message, picture, false, both.Token)); var win = await Task.WhenAny(live, spare); act = await win; settled = win == live && act != null;
+                    ct.ThrowIfCancellationRequested(); var spare = Quietly(OverHttp(whole?.Invoke() ?? message, picture, false, both.Token)); var win = await Task.WhenAny(live, spare); act = await win; settled = win == live && act != null;
                     if (act == null) { act = await (win == live ? spare : live); settled = win != live && act != null; }
                     if (!settled && act != null) Fallbacks++;
                 }
@@ -188,7 +188,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
             // The question on that line was not answered, or no longer matters. The line goes, so a late answer cannot be mistaken for the next one.
             finally { both.Cancel(); if (!settled) Drop(); }
         }
-        if (act == null) { Fallbacks++; act = await OverHttp(whole ?? message, picture, true, ct); }
+        if (act == null) { Fallbacks++; act = await OverHttp(whole?.Invoke() ?? message, picture, true, ct); }
         ct.ThrowIfCancellationRequested(); Remember(message, act); LastMs = sw.Elapsed.TotalMilliseconds; if (!Live) _ = Warm(); return act;
     }
     async Task<string?> Quietly(Task<string> t)

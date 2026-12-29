@@ -54,7 +54,9 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     sealed class Stop(string why) : Exception(why);
     static Stop No(string why) => new(why);
 
-    public void Fresh(bool light = false) { this.light = light; failed.Clear(); tries.Clear(); told.Clear(); approved.Clear(); settled.Clear(); written = 0; ended = ""; Results = searched = false; Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = light ? eyes.Sketch() : eyes.Look(); Visit(); work = Now.Hwnd; seen = Native.UserEdits; }
+    public void Fresh(bool light = false) { this.light = light; failed.Clear(); tries.Clear(); told.Clear(); approved.Clear(); settled.Clear(); written = 0; ended = ""; Results = searched = false; Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = light ? eyes.Sketch() : eyes.Look(); Visit(); work = Now.Hwnd; worked = Now.App; seen = Native.UserEdits; looked = light ? 0 : Environment.TickCount64; }
+    /// <summary>The screen was read a moment ago for this very request and nothing has been done since, so it need not be read again.</summary>
+    public bool JustLooked => Environment.TickCount64 - looked < 500 && Native.UserEdits == seen && Eyes.Front() == Now.Hwnd; long looked;
 
     /// <summary>
     /// The window this task is happening in. If the person clicks over to something else, Glide goes back to its own window when they pause,
@@ -79,7 +81,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
 
     public async Task<string> Run(string lines, CancellationToken ct)
     {
-        var log = new StringBuilder(); bool acted = false; Picture = null; Claim = null; var asked = Question;
+        looked = 0; var log = new StringBuilder(); bool acted = false; Picture = null; Claim = null; var asked = Question;
         var steps = Split(lines);
         for (int i = 0; i < steps.Count; i++)
         {
@@ -155,7 +157,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             own.Cancel(); await Task.WhenAny(t, Task.Delay(1200, CancellationToken.None)); if (t.IsCompletedSuccessfully && !ct.IsCancellationRequested) return await t; _ = t.ContinueWith(x => x.Exception, TaskContinuationOptions.OnlyOnFaulted);
             ct.ThrowIfCancellationRequested(); Trace?.Invoke($"  (gave up on {verb} after {used:0.0} s)"); throw No($"no answer from the program within {limit} seconds, so this step was given up. It may be busy or may have hung. Look at the screen; part of it may have been done");
         }
-        return await t;
+        own.Dispose(); return await t;
     }
     /// <summary>Tests only: a shorter limit for every step.</summary>
     static readonly int? Patience = int.TryParse(Environment.GetEnvironmentVariable("GLIDE_PATIENCE"), out var p) && Net.Pretending ? p : null;
@@ -383,7 +385,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         if (v == Verdict.Never) throw No(why);
         if (v != Verdict.Ask) return false;
         // Something the user allowed once is never done twice in the same task, however unsure the screen looks afterwards.
-        if (approved.Contains(why)) throw No($"you already did this once with the user's approval ({why}). Never repeat it. If the screen does not show the result, finish and say it was done but the page shows no confirmation");
+        if (approved.Contains(why)) throw No(settled.TryGetValue(Guard.Kind(why), out var before) && before != written ? $"Glide does such a step only once in a task ({why}), and it was done before you wrote the new text. So this second one is NOT done. Finish, and say plainly which part is done and which the user still has to ask for" : $"you already did this once with the user's approval ({why}). Never repeat it. If the screen does not show the result, finish and say it was done but the page shows no confirmation");
         if (Settled(Guard.Kind(why))) throw No($"the user already approved this and it was done ({Approved}). Nothing new was written since, so this would do it a second time. Finish and say it was done, even if the page shows no confirmation");
         stage.Ring(r, "", At(null));
         bool ok; using (Meter.Time("approval")) ok = await stage.Review(why, ct); stage.Clear();

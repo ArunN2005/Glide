@@ -82,14 +82,16 @@ sealed partial class Agent(Core core, IStage stage)
         var text = "SCREEN\n" + (full || brain.UseGroq ? s.Full() : s.Since(sent)); sent = s;
         return Private.Clean(text) + (full ? "\nother open apps: " + hands.OpenApps() : "") + (s.Thin ? "\n(few controls are readable here; look may help)" + hands.Glimpse(s) : "");
     }
-    public string Opening(string? goal) { hands.Fresh(); var before = aside; aside = ""; return $"{(goal == null ? "" : "USER: " + goal + "\n")}{before}time {DateTime.Now:ddd d MMM yyyy HH:mm}\n{hands.Past.Brief(hands.Now.Hwnd, hands.Now.Title)}{Screen(true)}"; }
+    /// <summary>Part of this request is done already. What was approved and tried so far still counts.</summary>
+    bool begun;
+    public string Opening(string? goal) { if (begun) hands.Glance(); else if (!hands.JustLooked) hands.Fresh(); var before = aside; aside = ""; return $"{(goal == null ? "" : "USER: " + goal + "\n")}{before}time {DateTime.Now:ddd d MMM yyyy HH:mm}\n{hands.Past.Brief(hands.Now.Hwnd, hands.Now.Title)}{Screen(true)}"; }
 
     /// <summary>Spoken: the words went through a microphone, so names may be misspelt. Doubtful: it is not certain that they were meant for Glide.</summary>
     public Task<Outcome> Do(string said, bool spoken = false, bool doubtful = false) { var goal = Whole(said); bool on = goal != said; return Loop(goal, spoken, doubtful, (ct) => brain.Next(Opening((spoken ? "(spoken, names may be misheard) " : "") + goal + (on && goal == open.Goal ? "\n(The user says: go on with this.)" : "")), hands.Now.Thin && !hands.Risky(hands.Now.Hwnd) && !hands.Now.Outside && hands.Now.App is not ("" or "explorer") && !Guard.OffLimits(hands.Now.App) ? core.Eyes.Shot(hands.Now.Hwnd).Jpeg : null, ct)); }
 
     async Task<Outcome> Loop(string goal, bool spoken, bool doubtful, Func<CancellationToken, Task<string>> first)
     {
-        run?.Cancel(); await gate.WaitAsync(); CancellationTokenSource cts; lock (door) { cts = run = new CancellationTokenSource(); steer = null; over = false; core.Guard.Doubtful = doubtful; hands.Goal = goal; }
+        run?.Cancel(); await gate.WaitAsync(); CancellationTokenSource cts; lock (door) { cts = run = new CancellationTokenSource(); steer = null; over = begun = false; core.Guard.Doubtful = doubtful; hands.Goal = goal; }
         var ct = cts.Token; var sw = Stopwatch.StartNew(); int steps = 0; double think = 0; brain.Waiting = stage.Status;
         var meter = hands.Meter; meter.Reset(); string kind = "model";
         Outcome End(string t, bool ok, bool ask = false)
@@ -119,7 +121,7 @@ sealed partial class Agent(Core core, IStage stage)
                     Trace?.Invoke("  [instant, first half] " + a.Lines.Replace("\n", " | ")); var r = await hands.Run(a.Lines, ct); if (hands.Question is { } ask && Ending()) return End(ask, false, true);
                     if (!r.Contains("FAILED") && (r.Contains("-> ok") || r.Contains("nothing moved")) && steer == null)
                     {
-                        did.AppendLine(r); hands.Glance();
+                        did.AppendLine(r); hands.Glance(); begun = true;
                         if (Quick.For(two, hands.Now, core.Apps) is { } b)
                         {
                             Trace?.Invoke("  [instant, second half] " + b.Lines.Replace("\n", " | ")); var r2 = await hands.Run(b.Lines, ct); if (hands.Question is { } ask2 && Ending()) return End(ask2, false, true); did.AppendLine(r2);
@@ -179,7 +181,7 @@ sealed partial class Agent(Core core, IStage stage)
                 }
                 if (ready == null)
                 {
-                    var reply = brain.Next($"{extra}{late}{log}\n\n{Screen(false)}", hands.Picture, ct, $"{extra}{late}{log}\n\n{Screen(true)}"); _ = reply.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    var reply = brain.Next($"{extra}{late}{log}\n\n{Screen(false)}", hands.Picture, ct, () => $"{extra}{late}{log}\n\n{Screen(true)}"); _ = reply.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                     ready = await reply;
                 }
                 lines = ready; thinking.Dispose();
@@ -187,7 +189,7 @@ sealed partial class Agent(Core core, IStage stage)
                 for (int again = 0; again < 2 && steer == null && Changed(lines) is { } what; again++)
                 {
                     Trace?.Invoke($"  (not performed, {what})");
-                    lines = await brain.Next($"(None of that was performed: {what} while you were deciding. Decide again; the step before may already have worked.)\n{Screen(false)}", null, ct, $"(None of that was performed: {what} while you were deciding. Decide again; the step before may already have worked.)\n{Screen(true)}");
+                    lines = await brain.Next($"(None of that was performed: {what} while you were deciding. Decide again; the step before may already have worked.)\n{Screen(false)}", null, ct, () => $"(None of that was performed: {what} while you were deciding. Decide again; the step before may already have worked.)\n{Screen(true)}");
                 }
                 think += wait.Elapsed.TotalMilliseconds;
             }

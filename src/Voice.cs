@@ -73,9 +73,9 @@ sealed class VoiceSession : IDisposable
     public readonly Vad Vad; public Action<string>? Trace;
     /// <summary>Words while they are spoken. Only when Glide is idle: during a task other people may be talking, and that is not put on the screen.</summary>
     public event Action<string>? Hearing;
-    public event Action<string>? Begun; public event Action<Outcome>? Finished; /// <summary>It was not for Glide, or there was nothing to stop.</summary>
+    public event Action<string>? Begun; public event Action<Outcome>? Finished; /// <summary>It was not for Glide, or there was nothing to stop. Unclear: nobody could tell, and nothing was running.</summary>
     public event Action? Ignored; /// <summary>Someone said yes to a card. Voice cannot allow a step.</summary>
-    public event Action? NeedsClick; public event Action<string>? Trouble; public Task Last = Task.CompletedTask;
+    public event Action? Unclear, NeedsClick; public event Action<string>? Trouble; public Task Last = Task.CompletedTask;
     public VoiceSession(Core core, Agent agent)
     {
         this.agent = agent; ears = core.Ears; ears.UseGroq = core.Brain.UseGroq; ears.Partly += OnPartly; meant = core.ForGlide;
@@ -133,7 +133,7 @@ sealed class VoiceSession : IDisposable
         if (ear == Ear.Unsure)
         {
             // Asked once, whatever comes back. While a task runs, no clear answer means: not meant for Glide.
-            var p = await meant(text, now.Busy ? now.Goal : ""); ear = now.Busy ? p >= .7 ? Ear.Act : Ear.Aside : p < .35 ? Ear.Aside : Ear.Act; doubtful = ear == Ear.Act && !(p >= .8);
+            var p = await meant(text, now.Busy ? now.Goal : ""); ear = p >= (now.Busy ? .7 : .5) ? Ear.Act : Ear.Aside; doubtful = ear == Ear.Act && p < .8; if (ear == Ear.Aside && !now.Busy) { Trace?.Invoke($"(voice: asked, {p:0.00}, not for Glide, forgotten)"); Unclear?.Invoke(); return; }
             Trace?.Invoke($"(voice: asked, {p:0.00})");
         }
         Trace?.Invoke($"(voice: {(ear == Ear.Aside ? "not for Glide, forgotten" : ear.ToString().ToLowerInvariant() + ": " + text)})");

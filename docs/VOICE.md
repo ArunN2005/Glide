@@ -4,7 +4,7 @@
 
 1. **On your PC**, Glide splits the sound into sentences. Silence is never sent. A steady fan or a click is not taken for speech.
 2. **The sentence is written down** by the speech service of the engine you chose. This runs beside the task, so a running task is not disturbed.
-3. **On your PC**, rules decide who was meant (`src/Meant.cs`). If the words alone don't tell, one small question goes to a checking model, once. If it is still unclear while a task runs, the task goes on.
+3. **On your PC**, rules decide who was meant (`src/Meant.cs`). If the words alone don't tell, one small question goes to a checking model, once. If it is still unclear, a running task goes on, and an idle Glide does nothing and shows "Was that for me?".
 4. Then:
    - **"Stop"** on its own stops at once. So do "cancel", "never mind", "ruko", "bas" and the like. "I'll stop by later" does not.
    - **A change** ("no, the second one") goes to the running task.
