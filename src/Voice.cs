@@ -133,13 +133,15 @@ sealed class VoiceSession : IDisposable
     async Task Decide(string text)
     {
         var now = agent.Now; var ear = Meant.Judge(text, now); bool doubtful = false;
+        if (ear == Ear.Unsure && Private.Holds(text)) ear = Ear.Aside; // a password or card number said in the room is nobody's business
         if (ear == Ear.Unsure)
         {
-            // Asked once, whatever comes back. While a task runs, no clear answer means: not meant for Glide.
-            var p = await meant(text, now.Busy ? now.Goal : ""); if (now.Busy && !agent.Busy) { Ignored?.Invoke(); return; } // the task it may have been about is over ear = p >= (now.Busy ? .7 : .5) ? Ear.Act : Ear.Aside; doubtful = ear == Ear.Act && p < .8; if (ear == Ear.Aside && !now.Busy) { Trace?.Invoke($"(voice: asked, {p:0.00}, not for Glide, forgotten)"); Unclear?.Invoke(); return; }
+            // Asked once, whatever comes back. If the task it may have been about is over by then, it is dropped. While a task runs, no clear answer means: not meant for Glide.
+            var p = await meant(text, now.Busy ? now.Goal : ""); if (now.Busy && !agent.Busy) { Ignored?.Invoke(); return; }
+            ear = p >= (now.Busy ? .7 : .5) ? Ear.Act : Ear.Aside; doubtful = ear == Ear.Act && p < .8; if (ear == Ear.Aside && !now.Busy) { Trace?.Invoke($"(voice: asked, {p:0.00}, not for Glide, forgotten)"); Unclear?.Invoke(); return; }
             Trace?.Invoke($"(voice: asked, {p:0.00})");
         }
-        Trace?.Invoke($"(voice: {(ear == Ear.Aside ? "not for Glide, forgotten" : ear.ToString().ToLowerInvariant() + ": " + text)})");
+        Trace?.Invoke($"(voice: {(ear is Ear.Act or Ear.Stop ? ear.ToString().ToLowerInvariant() + ": " + text : "not for Glide, forgotten")})");
         switch (ear)
         {
             case Ear.Stop: agent.Stop(); if (!now.Busy) Ignored?.Invoke(); return;

@@ -25,6 +25,7 @@ static class Trial
                 else if (j.Str("proven") is { } g) got = $"{await guard.Proven(g, "done", "x", "y"):0.00}";
                 else if (j.Str("meant") is { } m) got = $"{await guard.ForGlide(m, j.Str("task") ?? ""):0.00}";
                 else if (j.Str("judge") is { } u) got = Meant.Judge(u, new(j.Yes("busy"), j.Yes("busy") ? "play Dark season 1 episode 3" : "")).ToString();
+                else if (j.Str("split") is { } v) got = $"{Quick.Halves(v)?.ToString() ?? "whole"} | search: {Quick.Sought(v) ?? "no"} | prompt {Brain.Size(v)}";
                 else if (j.Str("quick") is { } y) got = $"{await groq.Quick("rules", y, ct.Token)}";
                 else if (j.Num("wait") is { } w) { await Task.Delay((int)w); got = "waited"; }
                 else if (j.Str("engine") is { } e) { brain.UseGroq = e == "groq"; got = "ok"; }

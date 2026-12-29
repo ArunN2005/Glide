@@ -141,6 +141,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
         var asked = string.Join('\n', turns.Where(t => t.User.Contains("USER:")).Select(t => Said(t.User)).Append(Said(message)).SelectMany(t => t.Split('\n')).Where(l => l.StartsWith("USER:"))); if (asked == "") return rules;
         var drop = Special.Where(s => !System.Text.RegularExpressions.Regex.IsMatch(asked, s.Words, System.Text.RegularExpressions.RegexOptions.IgnoreCase)).SelectMany(s => s.Lines).ToArray(); return drop.Length == 0 ? rules : string.Join('\n', rules.Split('\n').Where(l => !drop.Any(d => l.StartsWith(d, StringComparison.Ordinal))));
     }
+    public static string Size(string goal) => $"{Slim(Rules, [], "USER: " + goal).Length} of {Rules.Length}";
     public static void SelfTest()
     {
         int bad = 0; void Is(bool ok, string what) { if (!ok) { bad++; Console.WriteLine("FAIL prompt: " + what); } } string For(string goal) => Slim(Rules, [], $"USER: {goal}\ntime now\nSCREEN\n1 button \"Draw\"");

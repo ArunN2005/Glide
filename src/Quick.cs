@@ -37,7 +37,7 @@ static partial class Quick
     public static string? Sought(string goal)
     {
         var g = Tidy(goal); Match m; var what = (m = SearchOn().Match(g)).Success ? m.Groups[1].Value : (m = SearchFor().Match(g)).Success ? m.Groups[2].Value : (m = Regex.Match(g, @"^(?:search|look up)\s+(.+)$", RegexOptions.IgnoreCase)).Success ? m.Groups[1].Value : (m = Google().Match(g)).Success ? m.Groups[1].Value : "";
-        what = what.Trim('"', '“', '”'); return what == "" || what.Length > 80 || goal.Contains('?') || g.StartsWith("look for", StringComparison.OrdinalIgnoreCase) || More().IsMatch(what) || Regex.IsMatch(what, @"^(?:who|what|when|where|why|how (?:much|many|old|far|long|tall))\b", RegexOptions.IgnoreCase) ? null : what;
+        what = what.Trim('"', '“', '”'); return what == "" || what.Length > 80 || goal.Contains('?') || g.StartsWith("look for", StringComparison.OrdinalIgnoreCase) || More().IsMatch(what) || Regex.IsMatch(what, @"^(?:the|this|my|these|all)\b.*\bfor\b", RegexOptions.IgnoreCase) || Regex.IsMatch(what, @"^(?:who|what|when|where|why|how (?:much|many|old|far|long|tall))\b", RegexOptions.IgnoreCase) ? null : what;
     }
     static string Tidy(string goal) => Regex.Replace(Manners().Match(goal.Trim()).Groups[1].Value, @"\s+", " ").Trim();
     public static Plan? For(string goal, Snap s, Apps apps)
