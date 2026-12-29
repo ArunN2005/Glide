@@ -46,7 +46,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     sealed class Stop(string why) : Exception(why);
     static Stop No(string why) => new(why);
 
-    public void Fresh() { failed.Clear(); told.Clear(); Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = eyes.Look(); Visit(); work = Now.Hwnd; seen = Native.UserEdits; }
+    public void Fresh(bool light = false) { this.light = light; failed.Clear(); told.Clear(); Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = light ? eyes.Sketch() : eyes.Look(); Visit(); work = Now.Hwnd; seen = Native.UserEdits; }
 
     /// <summary>
     /// The window this task is happening in. If the person clicks over to something else, Glide goes back to its own window when they pause,
@@ -108,7 +108,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     public Action<string, Snap>? Early; Action<Snap>? early; string? steer() => Interrupt();
 
     // Exact shapes only. Any other line after "type" is more of the text being typed, so a poem cannot turn into clicks.
-    [GeneratedRegex(@"^(enter|look|read|wait|copy|redraw|pause|resume|(copy|redraw|wait|find|note|ask|done|open|go|switch|draw|play|say|watch|back|style|arrow|box) \S.*|clear|(click|double|right|type|set|point|scroll) (#?\d|[""\u201c]).*|clickat \d.*|drag \d.*|scroll (up|down).*|key [\w+=,./;\[\]`-]+)$")] private static partial Regex Shape();
+    [GeneratedRegex(@"^(enter|look|read|wait|copy|redraw|pause|resume|(copy|redraw|wait|find|note|ask|done|open|go|switch|draw|play|say|watch|back|style|arrow|box) \S.*|tabs (\d|\S+\.\S).*|tab (\d+|next|previous|first|last|[""\u201c].*)|close (this|others|last \d+|\d+|[""\u201c]).*|(side|stack) .+\|.+|clear|(click|double|right|type|set|point|scroll) (#?\d|[""\u201c]).*|clickat \d.*|drag \d.*|scroll (up|down).*|key [\w+=,./;\[\]`-]+)$")] private static partial Regex Shape();
     [GeneratedRegex(@"^type (#?\d+|[""\u201c][^""\u201d]+[""\u201d]) ")] private static partial Regex TypeLine();
     public static List<string> Split(string lines)
     {
@@ -168,6 +168,10 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             case "enter": return await Enter(last, ct);
             case "key": return await Key(arg, last, ct);
             case "scroll": return await Scroll(arg, ct);
+            case "tabs": return await OpenTabs(arg, ct);
+            case "tab": return await ToTab(arg, ct);
+            case "close": return await CloseTabs(arg, ct);
+            case "side" or "stack": return await Arrange(arg, verb == "stack", ct);
             case "pause" or "resume": return await Player2(verb == "pause", ct);
             case "wait" when arg.Trim('"').Equals("user", StringComparison.OrdinalIgnoreCase): return await TheirTurn(ct);
             case "wait": return await Wait(arg, ct);

@@ -17,14 +17,29 @@ static partial class Quick
     [GeneratedRegex(@"^(pause|play|resume|unpause|mute|unmute)(?:\s+(?:it|this|that|(?:the |this )?(?:video|song|music|track|episode|movie|film|show|podcast|playback)))?$", RegexOptions.IgnoreCase)] private static partial Regex Media();
     [GeneratedRegex(@"^(?:click|press|tap|hit|click on|tap on)\s+(?:the\s+)?[""\u201c]?(.+?)[""\u201d]?(?:\s+(?:button|link|tab))?$", RegexOptions.IgnoreCase)] private static partial Regex ClickIt();
 
+    [GeneratedRegex(@"^(?:open|make|create|add|give me|launch|start)(?: up)?\s+(?:me\s+)?(\d+|[a-z]+|a couple(?: of)?|a few)\s+(?:new |blank |empty |more |extra |browser |chrome |edge )*tabs?(?:\s+(?:in|on)\s+(?:chrome|edge|the browser|my browser))?(,?\s+(?:side (?:by|to|and) side|sidebyside|next to each other|beside each other|in split ?screen|split ?screen|in split view))?$", RegexOptions.IgnoreCase)] private static partial Regex Many();
+    [GeneratedRegex(@"^(?:go to|switch to|open|show(?: me)?)\s+(?:the\s+)?(?:(next|previous|last|first|second|third|fourth|fifth)\s+tab|tab\s+(?:number\s+)?(\d+|[a-z]+))$|^(next|previous|last|first) tab$", RegexOptions.IgnoreCase)] private static partial Regex ToTab();
+    [GeneratedRegex(@"^close\s+(?:(this|the current|current|my|the)\s+)?tab$", RegexOptions.IgnoreCase)] private static partial Regex CloseIt();
+    static int Count(string s) => int.TryParse(s, out var n) ? n : s.ToLowerInvariant().Replace(" of", "") switch { "one" or "first" => 1, "two" or "second" or "a couple" => 2, "three" or "third" or "a few" => 3, "four" or "fourth" => 4, "five" or "fifth" => 5, "six" => 6, "seven" => 7, "eight" => 8, "nine" => 9, "ten" => 10, "twelve" => 12, _ => 0 };
+
     public sealed record Plan(string Lines, string Said);
 
+    /// <summary>Requests about tabs alone, which need no look at the page.</summary>
+    public static bool Tabs(string goal) { var g = Tidy(goal); return Many().IsMatch(g) || ToTab().IsMatch(g) || CloseIt().IsMatch(g); }
+    static string Tidy(string goal) => Regex.Replace(Manners().Match(goal.Trim()).Groups[1].Value, @"\s+", " ").Trim();
     public static Plan? For(string goal, Snap s, Apps apps)
     {
         if (goal.Length > 90 || goal.Contains('\n') || goal.Contains('?')) return null;
-        var g = Regex.Replace(Manners().Match(goal.Trim()).Groups[1].Value, @"\s+", " ").Trim(); if (g == "") return null;
+        var g = Tidy(goal); if (g == "") return null;
         bool web = Eyes.IsBrowser(s.App); Match m;
         if ((m = Address().Match(g)).Success) return new("go " + m.Groups[1].Value, $"Opened {m.Groups[1].Value}.");
+        if ((m = Many().Match(g)).Success && Count(m.Groups[1].Value) is > 0 and <= 20 and var n)
+        {
+            if (m.Groups[2].Success) return n is >= 2 and <= 4 ? new("side " + string.Join(" | ", Enumerable.Repeat("new", n)), $"Opened {n} tabs side by side.") : null;
+            return new("tabs " + n, n == 1 ? "Opened a new tab." : $"Opened {n} new tabs.");
+        }
+        if (web && (m = ToTab().Match(g)).Success) { var t = m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value; var to = t.ToLowerInvariant() is "next" or "previous" or "last" or "first" ? t.ToLowerInvariant() : Count(t) is > 0 and var k ? k.ToString() : ""; if (to != "") return new("tab " + to, "Switched tab."); }
+        if (web && CloseIt().IsMatch(g)) return new("close this", "Closed the tab.");
         if ((m = OpenIt().Match(g)).Success && apps.Exact(m.Groups[1].Value) is { Blocked: false } a) return new("open " + a.Name, $"{a.Name} is open.");
         if ((m = SwitchTo().Match(g)).Success && apps.Exact(m.Groups[1].Value) is { Blocked: false } b) return new("open " + b.Name, $"{b.Name} is in front.");
         if ((m = ScrollIt().Match(g)).Success) return new("scroll " + m.Groups[1].Value.ToLowerInvariant(), "Scrolled " + m.Groups[1].Value.ToLowerInvariant() + ".");

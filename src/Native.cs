@@ -91,6 +91,16 @@ static unsafe class Native
     }
 
     [DllImport("user32", EntryPoint = "IsIconic")] static extern bool Minimised(IntPtr h);
+    /// <summary>Puts the visible part of a window exactly there. Windows adds an invisible border around it, which is measured first.</summary>
+    public static void Fit(IntPtr h, RECT to)
+    {
+        ShowWindowAsync(h, 1); Thread.Sleep(90);
+        for (int i = 0; i < 3; i++)
+        {
+            GetWindowRect(h, out var o); var v = Bounds(h); int l = v.L - o.L, t = v.T - o.T, r = o.R - v.R, b = o.B - v.B; SetWindowPos(h, 0, to.L - l, to.T - t, to.W + l + r, to.H + t + b, 0x0014 | 0x0040); Thread.Sleep(60);
+            v = Bounds(h); if (Math.Abs(v.L - to.L) + Math.Abs(v.R - to.R) + Math.Abs(v.T - to.T) + Math.Abs(v.B - to.B) < 8) return;
+        }
+    }
     public static bool Small(IntPtr h) => Minimised(h);
     /// <summary>A window someone could be working in. Leaves out floating widgets, sensors and other always-on-top helpers, which are never the task.</summary>
     public static bool IsWork(IntPtr h)

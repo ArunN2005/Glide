@@ -84,14 +84,14 @@ sealed partial class Agent(Core core, IStage stage)
             stage.Status("Looking"); int idle = 0, screenBefore = 0; string prior = ""; var did = new System.Text.StringBuilder(); int doubts = 0;
             if (heard == null && Shortcuts)
             {
-                hands.Fresh(); hands.Early = null; hands.Goal = goal;
+                bool tabs = Quick.Tabs(goal); hands.Fresh(tabs); hands.Early = null; hands.Goal = goal;
                 if (Quick.For(goal, hands.Now, core.Apps) is { } q)
                 {
                     kind = "instant"; steps = -1; Trace?.Invoke("  [instant] " + q.Lines.Replace("\n", " | ")); var r = await hands.Run(q.Lines, ct);
                     if (hands.Question is { } ask) return End(ask, false, true);
                     var end = r.Split('\n')[^1]; aside += $"(A moment ago the user asked \"{Eyes.Clip(goal, 90)}\" and it was done.)\n";
                     if (steer == null && !r.Contains("FAILED")) { if (end.Contains("-> ok")) return End(q.Said, true); if (end.Contains("nothing moved")) return End("That is as far as it goes.", true); }
-                    kind = "model"; steps = 0; aside = "";
+                    kind = "model"; steps = 0; aside = ""; if (tabs) hands.Fresh();
                 }
             }
             string lines; using (meter.Time("thinking")) lines = await first(ct); hands.Early = Preload ? (l, s) => Glimpse(l, s, ct) : null; Task<double?>? proof = null; int proofAt = 0; think = brain.LastMs;

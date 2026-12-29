@@ -53,10 +53,16 @@ sealed class Apps
         return t == a.Name || t.EndsWith("- " + a.Name) || exe == m || exe == m + "app";
     }
     public void Launch(AppEntry a) => Process.Start(new ProcessStartInfo("explorer.exe", "shell:AppsFolder\\" + a.Id) { UseShellExecute = false })?.Dispose();
+    /// <summary>The browser Windows opens links with.</summary>
+    public static string Usual()
+    {
+        var id = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", "ProgId", null) as string ?? "";
+        return id.StartsWith("Chrome") ? "chrome" : id.StartsWith("Firefox") ? "firefox" : id.StartsWith("Brave") ? "brave" : id.StartsWith("Vivaldi") ? "vivaldi" : "msedge";
+    }
     public void Browse(string url, string exe)
     {
         if (exe != "" && Registry.GetValue($@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}.exe", "", null) is string p && File.Exists(p.Trim('"')))
-        { var i = new ProcessStartInfo(p.Trim('"')) { UseShellExecute = false }; i.ArgumentList.Add(url); Process.Start(i)?.Dispose(); }
-        else Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+        { var i = new ProcessStartInfo(p.Trim('"')) { UseShellExecute = false }; if (url != "") i.ArgumentList.Add(url); Process.Start(i)?.Dispose(); }
+        else if (url != "") Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
     }
 }

@@ -101,6 +101,9 @@ sealed partial class Eyes
         return Native.TopWindows().FirstOrDefault(Native.IsWork);
     }
 
+    /// <summary>Only which window is in front, without reading it.</summary>
+    public Snap Sketch() { var h = Front(); var s = new Snap { Hwnd = h }; if (h == IntPtr.Zero) return s; if (!Allowed(h)) { s.Outside = true; return s; } s.App = Native.App(h); s.Title = Native.Title(h); return s; }
+
     public Snap Look(IntPtr h = default)
     {
         var sw = Stopwatch.StartNew();
@@ -357,6 +360,24 @@ sealed partial class Eyes
         return res;
     }
 
+    readonly Dictionary<IntPtr, IUIAutomationElement> strips = [];
+    /// <summary>The browser's own tabs, left to right. Pages have things called tabs too, but those sit inside the page. The strip is remembered, so asking again does not read the page.</summary>
+    public List<Node> Tabs(IntPtr h)
+    {
+        if (!Allowed(h)) return []; var item = uia.CreatePropertyCondition(30003, 50019);
+        List<Node> Of(IUIAutomationElement root, int line)
+        {
+            var l = new List<Node>(); var all = root.FindAllBuildCache(TreeScope.TreeScope_Descendants, item, cache); for (int i = 0; i < (all?.Length ?? 0); i++) if (Make(all!.GetElement(i), h, true) is { } n && n.Center.Y < line) l.Add(n);
+            return l.OrderBy(n => n.R.L).ToList();
+        }
+        try { if (strips.TryGetValue(h, out var s) && Of(s, int.MaxValue) is { Count: > 0 } known) return known; } catch (COMException) { }
+        try
+        {
+            var root = uia.ElementFromHandle(h); var page = root.FindFirst(TreeScope.TreeScope_Descendants, uia.CreatePropertyCondition(30003, 50030)); var top = Native.Bounds(h).T; int line = top + (int)(90 * Native.Scale(Native.Bounds(h).L, top));
+            if (page != null && page.CurrentBoundingRectangle is var r && r.bottom - r.top > 80) line = r.top; var l = Of(root, line); if (l.Count > 0 && uia.ControlViewWalker.GetParentElement(l[0].El) is { } up && Of(up, line).Count == l.Count) strips[h] = up; return l;
+        }
+        catch (COMException) { return []; }
+    }
     /// <summary>Pictures the window itself announces: photos on a page, the photo in a viewer.</summary>
     public List<Node> Pictures(IntPtr h)
     {

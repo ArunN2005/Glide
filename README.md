@@ -51,6 +51,8 @@ Ask *"where do I search here?"* and Glide points instead of clicking. Marks foll
 | "play this" | Works out the game on screen and plays it |
 | "teach me how to do this" | Points at each step and waits for you |
 | "go back to that page from earlier" | Remembers about three hours, in memory only |
+| "open 4 tabs", "open 2 tabs side by side" | Does it at once, without asking the AI |
+| "put YouTube and the calculator side by side" | Arranges two to four pages or apps |
 | "tell me when the download finishes" | Watches the window (new, lightly tested) |
 
 Change your mind halfway? Just say so while it works.

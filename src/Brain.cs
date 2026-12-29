@@ -26,6 +26,10 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
         open APP                     start or bring up an installed app
         go ADDRESS [edge|chrome]     open a web address in the user's own browser
         switch APP                   bring an open window forward
+        tabs 4 / tabs A.com B.com    open that many new tabs, or one tab for each address, all in one go
+        side A | B                   show 2 to 4 things next to each other. Each is an address, an app, this, new (empty tab), or an open tab: tab 2 or "part of its name". stack A | B puts them one above the other
+        tab 3 / tab next / tab "NAME"    go to an open browser tab. Also previous, first, last
+        close this / close 3 / close "NAME" / close others / close last 2    close browser tabs, only when USER asked
         click N / double N / right N
         type N TEXT                  put text in the field N opens or is. Replaces a search or form field, inserts into a document. \n for a new line. Never submits.
         enter                        press Enter in the focused field, for example to run a search
@@ -78,6 +82,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
         - Any picture, even a simple one, in any drawing program or whiteboard: use draw WHAT, never shape tools, drag or clickat.
         - To draw, open the drawing program or site first, then draw WHAT once. For Paint: open Paint, then draw. For games: open the page, get to the game, then play GOAL.
         - A page that shows an image, map, chart, video or game may say little in the list: look before answering about it.
+        - "Open YouTube, Gmail and GitHub" is one line: tabs youtube.com mail.google.com github.com. "Open 3 tabs of wikipedia" is tabs 3 wikipedia.org: the number always counts new tabs, whatever is open already. A site named alone means its front page (wikipedia.org), not a page of it that happens to be open. "Side by side", "side to side", "next to each other", "split screen" mean side. "Open two tabs side by side" without names is: side new | new. Never use go several times or win+left for these.
         - Go straight to a site when it is named. Use the site's own search. "Search for X" while a site with a search box is open means searching that site, not Google. Choose sensible defaults instead of asking.
         - The browser's own address bar is not the site's search. If something turns out to be impossible, use ask and say what you found, never done.
         - A question that needs no computer is answered with done directly.
