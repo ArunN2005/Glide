@@ -46,23 +46,32 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     public string Goal = "";
     /// <summary>Set when the person speaks or types a new instruction: stop at the next step boundary.</summary>
     public Func<string?> Interrupt = () => null;
-    readonly HashSet<string> failed = [];
+    readonly HashSet<string> failed = []; readonly Dictionary<string, int> tries = [];
+    /// <summary>Set when the request is a search and nothing more: its words. Results is true once results with those words are on screen.</summary>
+    public string? Sought; public bool Results; bool searched;
     [GeneratedRegex(@"^\s*([a-z]+)\s*(.*)$", RegexOptions.IgnoreCase)] private static partial Regex Cmd();
 
     sealed class Stop(string why) : Exception(why);
     static Stop No(string why) => new(why);
 
-    public void Fresh(bool light = false) { this.light = light; failed.Clear(); told.Clear(); approved.Clear(); ended = ""; Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = light ? eyes.Sketch() : eyes.Look(); Visit(); work = Now.Hwnd; seen = Native.UserEdits; }
+    public void Fresh(bool light = false) { this.light = light; failed.Clear(); tries.Clear(); told.Clear(); approved.Clear(); settled.Clear(); written = 0; ended = ""; Results = searched = false; Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = light ? eyes.Sketch() : eyes.Look(); Visit(); work = Now.Hwnd; seen = Native.UserEdits; }
 
     /// <summary>
     /// The window this task is happening in. If the person clicks over to something else, Glide goes back to its own window when they pause,
     /// instead of reading or acting on whatever they just opened.
     /// </summary>
     IntPtr work; int seen;
+    /// <summary>The window of the task is gone and another program is in front. What was planned was planned for the old one.</summary>
+    bool Gone(StringBuilder log)
+    {
+        if (work == IntPtr.Zero || Native.IsWindow(work) || worked == "") return false; Now = eyes.Look(); var now = Now.App; bool other = Now.Hwnd != work && now != worked; work = Now.Hwnd; if (!other) return false;
+        log.AppendLine($"(the {worked} window of this task was closed. In front now is another one, {(Now.Outside || Now.Secret ? "which Glide leaves alone" : now)}. Do not act in it unless the request is about it)"); return true;
+    }
+    string worked = "";
     bool Return()
     {
         bool away = Now.Hwnd != work && work != IntPtr.Zero && Native.IsWindow(work) && Native.Pid(Now.Hwnd) != Native.Pid(work) && (Now.Outside || Native.UserEdits != seen);
-        seen = Native.UserEdits; if (!away) { if (!Now.Outside) work = Now.Hwnd; return false; }
+        seen = Native.UserEdits; if (!away) { if (!Now.Outside) { work = Now.Hwnd; worked = Now.App; } return false; }
         Native.Activate(work); Now = eyes.Look(); return true;
     }
 
@@ -78,12 +87,17 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             var m = Cmd().Match(steps[i]); if (!m.Success) { log.AppendLine($"{steps[i]} -> not an action"); continue; }
             string verb = m.Groups[1].Value.ToLowerInvariant(), arg = m.Groups[2].Value.Trim();
             if (Interrupt() is { } why) { log.AppendLine(why); break; }
-            await GiveWay(log, ct); if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
+            await GiveWay(log, ct); if (Question != null) break; if (i > 0 && Gone(log)) break; if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
             // Success is only claimable from a screen seen after the last action, never in the same breath.
             if (verb == "done" && acted) { if (arg != "") Claim = arg; log.AppendLine("done -> not proven by the screen yet. Look at it below: do what is missing, or finish now with the true result."); break; }
             // A step that failed on this exact screen will fail again. Demand a different approach.
             var mark = verb + " " + arg + "@" + Now.Hash;
             if (failed.Contains(mark)) { log.AppendLine($"{steps[i]} -> already failed on this same screen, try a different way"); break; }
+            // Neither does repeating what had no effect, or asking again for what was just given.
+            if (tries.GetValueOrDefault(mark) >= Enough(verb, arg)) { log.AppendLine($"{steps[i]} -> not done again: on this same screen it already {(verb is "read" or "find" or "look" ? "gave you all it can, see above" : "had no effect")}. {Instead(verb)}"); Trace?.Invoke($"    {steps[i]}  ->  not repeated"); break; }
+            // The search has been sent off. What would now be opened was not asked for, unless there is nothing to show and the way there goes on.
+            if (Sought != null && searched && (verb is "click" or "double" or "clickat" or "go" or "tabs" or "open") && !Clears(arg))
+            { for (var w = Stopwatch.StartNew(); !(Results = Shows(Sought)) && w.ElapsedMilliseconds < 2500 && Interrupt() == null; Now = eyes.Look()) await Task.Delay(80, ct); if (Results) { Trace?.Invoke($"    {steps[i]}  ->  not asked for"); break; } }
             if (verb is not ("done" or "say" or "note" or "look" or "read" or "point" or "clear")) Confirmed = false;
             if (verb is not ("scroll" or "find" or "look" or "note")) ended = "";
             var sw = Stopwatch.StartNew(); touched = null;
@@ -92,10 +106,12 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             early = ahead && i == steps.Count - 1 && Early is { } go ? s => { early = null; if (!s.Outside && !s.IsBlank && steer() == null) go($"{sofar}{step}{(touched != null ? $" ({touched})" : "")} -> ok", s); } : null;
             try
             {
-                var r = await Step(verb, arg, i == steps.Count - 1 || i == steps.Count - 2 && steps[^1].StartsWith("done "), ct);
+                int seenAs = Now.Hash; var r = await Within(verb, own => Step(verb, arg, i == steps.Count - 1 || i == steps.Count - 2 && steps[^1].StartsWith("done "), own), ct);
+                if (Now.Hash == seenAs && (verb is "read" or "find" or "look" or "wait" || r.Contains("nothing visible changed") || r.StartsWith("nothing moved"))) tries[mark] = tries.GetValueOrDefault(mark) + 1;
                 Trace?.Invoke($"    {steps[i]}  ->  {Eyes.Clip(r, 160)}  ({sw.ElapsedMilliseconds} ms)");
                 log.AppendLine($"{steps[i]}{(touched != null ? $" ({touched})" : "")} -> {r}");
                 if (verb is "click" or "double" or "enter" or "open" or "go" or "switch" or "back" or "key") Visit();
+                if (Sought != null && r.StartsWith("ok") && (verb == "go" || written > 0 && (verb is "enter" or "click"))) { searched |= verb != "click"; Results |= Shows(Sought); }
                 acted |= verb is not ("say" or "arrow" or "box" or "clear" or "style" or "note" or "point" or "read" or "find" or "look");
                 if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
                 if (Finished != null || Question != null) break;
@@ -108,8 +124,41 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
                 break;
             }
         }
+        // A plain search ends when its results are on the screen. No model has to be asked whether that is so.
+        if (Results && Finished == null && Question == null && Interrupt() == null) { Finished = $"Here are the results for \"{Sought}\"."; Confirmed = true; }
         return log.ToString().TrimEnd();
     }
+    static int Enough(string verb, string arg) => verb switch { "read" or "find" => 2, "look" or "wait" => 3, _ => 1 };
+    static string Instead(string verb) => verb switch { "scroll" => "To get text from this page use read, or find WORDS", "read" or "find" or "look" => "Answer from it, or go somewhere else", "wait" => "It may never come: look for another way, or say what is missing", _ => "If the page is still loading use wait TEXT, otherwise take another control or another way" };
+    /// <summary>Getting a cookie banner or a pop-up out of the way is part of every request.</summary>
+    bool Clears(string arg) => Regex.IsMatch(Regex.Match(arg, @"^#?(\d+)").Groups[1].Value is { Length: > 0 } id ? Now.Nodes.FirstOrDefault(n => n.Id == int.Parse(id))?.Name ?? "" : arg.Trim('"'), @"^(reject|decline|refuse|deny|close|dismiss|skip|no,? thanks|not now|maybe later|only necessary|necessary only|essential only|continue without|got it)\b", RegexOptions.IgnoreCase);
+    /// <summary>Does the screen show something with the words that were searched for, outside the box they were typed in?</summary>
+    bool Shows(string words)
+    {
+        var w = Regex.Matches(words.ToLowerInvariant(), @"[\p{L}\p{N}]{3,}").Select(m => m.Value).ToList(); if (w.Count == 0 || Now.IsBlank || Now.Outside || Now.Secret) return false;
+        bool Has(string s) => w.Count(x => s.Contains(x.Length > 5 ? x[..5] : x, StringComparison.OrdinalIgnoreCase)) * 2 > w.Count; return Has(Now.Title) || Now.Nodes.Count(n => !n.Editable && n.Role is "link" or "text" or "item" or "button" or "header" && !n.Editable && Has(n.Name)) >= 2;
+    }
+
+    // ---- limits ----------------------------------------------------------------------------------------------------
+    static int Limit(string verb) => verb switch { "draw" or "copy" or "redraw" or "play" => 420, "watch" => 4 * 3600 + 60, "tabs" => 60, "side" or "stack" or "go" or "open" or "back" => 35, "wait" => 150, _ => 20 };
+    /// <summary>
+    /// No step may hang. Another program that does not answer can block a call for ever, so the step runs on its own and is given up when its time is over.
+    /// Time the person takes does not count. A step that was given up can press nothing more, wherever it still is.
+    /// </summary>
+    async Task<string> Within(string verb, Func<CancellationToken, Task<string>> step, CancellationToken ct)
+    {
+        var own = CancellationTokenSource.CreateLinkedTokenSource(ct); int limit = Patience ?? Limit(verb); var t = Task.Run(async () => { Native.Leash.Value = own.Token; return await step(own.Token); }, CancellationToken.None); double used = 0; var sw = Stopwatch.StartNew(); double at = 0;
+        while (!t.IsCompleted)
+        {
+            await Task.WhenAny(t, Task.Delay(100, CancellationToken.None)); double now = sw.Elapsed.TotalSeconds; if (!Meter.Human) used += now - at; at = now; if (t.IsCompleted) break;
+            if (!ct.IsCancellationRequested && used < limit) continue;
+            own.Cancel(); await Task.WhenAny(t, Task.Delay(1200, CancellationToken.None)); if (t.IsCompletedSuccessfully && !ct.IsCancellationRequested) return await t; _ = t.ContinueWith(x => x.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            ct.ThrowIfCancellationRequested(); Trace?.Invoke($"  (gave up on {verb} after {used:0.0} s)"); throw No($"no answer from the program within {limit} seconds, so this step was given up. It may be busy or may have hung. Look at the screen; part of it may have been done");
+        }
+        return await t;
+    }
+    /// <summary>Tests only: a shorter limit for every step.</summary>
+    static readonly int? Patience = int.TryParse(Environment.GetEnvironmentVariable("GLIDE_PATIENCE"), out var p) && Net.Pretending ? p : null;
     public Action<string>? Trace; string? touched;
     /// <summary>What the model said would be true once its steps were done. Nobody has checked it yet.</summary>
     public string? Claim;
@@ -147,7 +196,8 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     {
         if (Native.UserIdle > 900 && !stage.Writing) { TakeBack(); return; }
         using var _ = Meter.Time("user"); int edits = Native.UserEdits; stage.Status("Waiting while you take over"); bool told = false;
-        while ((Native.UserIdle < 900 || stage.Writing) && Interrupt() == null) await Task.Delay(40, ct);
+        var sw = Stopwatch.StartNew(); while ((Native.UserIdle < 900 || stage.Writing) && Interrupt() == null && sw.Elapsed.TotalMinutes < 5) await Task.Delay(40, ct);
+        if (sw.Elapsed.TotalMinutes >= 5) { Question = "You have been using the PC yourself for five minutes, so I left the task there. Say continue when I should go on."; return; }
         TakeBack();
         if (Native.UserEdits != edits || eyes.Look().Hwnd != Now.Hwnd) told = true;
         if (told) { Now = eyes.Look(); log.AppendLine("(the user briefly took over and may have changed something)"); }
@@ -218,6 +268,8 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         if (!eyes.Allowed(h)) throw No("that window is outside the allowed test scope");
         if (Now.Secret && Now.Hwnd == h || Sensitive.Window(Native.App(h), Native.Title(h), "")) throw No(Sensitive.Why);
         if (Guard.OffLimits(Native.App(h))) throw No("Glide does not operate terminals, password managers or system security windows");
+        // Something came to the front that nobody has looked at yet. What was planned for the old window must not land in it.
+        if (h != Now.Hwnd && Now.Hwnd != IntPtr.Zero && Native.Pid(h) != Native.Pid(Now.Hwnd) && Native.GetAncestor(h, 3) != Native.GetAncestor(Now.Hwnd, 3)) { var was = Now.App; Now = eyes.Look(); throw No($"Careful: another window came to the front, {(Now.Outside || Now.Secret ? "a private one" : $"{Now.App} \"{Eyes.Clip(Now.Title, 50)}\"")}. Nothing was done in it. If it is in the way close it, or use switch {was} to go back"); }
         return h;
     }
 
@@ -229,7 +281,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     {
         var m = Regex.Match(arg, "^[\"\u201c](.+?)[\"\u201d]\\s*(.*)$", RegexOptions.Singleline);
         if (!m.Success) { var t = Target(arg, out var r); return (t, r); }
-        string want = Flat(m.Groups[1].Value); var sw = Stopwatch.StartNew(); List<Node> hit = [];
+        string want = Flat(m.Groups[1].Value); var sw = Stopwatch.StartNew(); List<Node> hit = []; Node? near = null;
         bool Starts(string name) => name.StartsWith(want, StringComparison.OrdinalIgnoreCase) && (name.Length == want.Length || !char.IsLetterOrDigit(name[want.Length]));
         long moved = 0; int shape = Now.Shape; // a page that is still loading earns more patience than one that has gone quiet
         while (sw.ElapsedMilliseconds < 5000 && sw.ElapsedMilliseconds - moved < 1500)
@@ -239,12 +291,13 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             hit = pool.Where(n => n.Name.Equals(want, StringComparison.OrdinalIgnoreCase)).ToList();
             if (hit.Count == 0) hit = pool.Where(n => Starts(n.Name)).ToList();
             if (hit.Count > 1 && hit.Count(n => !n.Off) == 1) hit = hit.Where(n => !n.Off).ToList();
-            if (hit.Count == 1) return (hit[0], m.Groups[2].Value.Replace("\\n", "\n"));
+            if (hit.Count == 1 && !hit[0].Name.Equals(want, StringComparison.OrdinalIgnoreCase) && !Proof.SameLabel(want, hit[0].Name, Goal, hit[0].Editable)) near = hit[0]; // the right one may still be loading
+            else if (hit.Count == 1) return (hit[0], m.Groups[2].Value.Replace("\\n", "\n"));
             if (hit.Count > 1) break;
             if (Interrupt() != null) break;
             await Task.Delay(50, ct); Now = eyes.Look();
         }
-        throw No(hit.Count > 1 ? $"{hit.Count} controls match \"{want}\": " + string.Join(", ", hit.Take(6).Select(n => n.Id)) : $"nothing called \"{want}\" appeared");
+        throw No(hit.Count == 1 && near != null ? $"nothing is called exactly \"{want}\". The nearest is {near.Id} \"{near.Name}\". Use that number only if it really is what the user wants" : hit.Count > 1 ? $"{hit.Count} controls match \"{want}\": " + string.Join(", ", hit.Take(6).Select(n => n.Id)) : $"nothing called \"{want}\" appeared");
     }
 
     readonly Dictionary<int, Node> extra = [];
@@ -257,7 +310,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         if (rest.Length > 1 && rest[0] == '"' && rest[^1] == '"') rest = rest[1..^1];
         rest = rest.Replace("\\n", "\n");
         var n = Now.Nodes.FirstOrDefault(x => x.Id == id) ?? extra.GetValueOrDefault(id) ?? throw No($"no control {id} on screen");
-        if (eyes.Refresh(n) is { } live) return live;
+        if (eyes.Refresh(n) is { } live) return !Proof.Renamed(n, live) ? live : throw No($"Careful: control {id} no longer says \"{Eyes.Clip(n.Name, 40)}\" but \"{Eyes.Clip(live.Name, 40)}\". Look again before choosing");
         // The interface rebuilt itself. Accept a replacement only when exactly one control matches.
         Now = eyes.Look();
         var same = Now.Nodes.Where(x => x.Role == n.Role && x.Name == n.Name && x.AutoId == n.AutoId).ToList();
@@ -273,6 +326,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         // Cookie banners: take the privacy-preserving option whenever the page offers one.
         if (Regex.IsMatch(n.Name, @"(?i)^(accept|allow|agree)( to)?( all)?( cookies)?( (&|and) (close|continue))?$") && Now.Nodes.Any(x => Regex.IsMatch(x.Name, "(?i)cookie|privacy")) && Now.Nodes.FirstOrDefault(x => x.Interactive && Regex.IsMatch(x.Name, @"(?i)^(reject|decline|refuse|deny|only necessary|necessary only|essential only|continue without)\b")) is { } decline)
             throw No($"decline the cookies instead, with control {decline.Id}");
+        if (verb != "right" && Proof.Twin(Goal, n, Now.Nodes) is { } meant && told.Add("twin " + n.Key)) throw No($"Careful: \"{n.Name}\" is not what the request names, but control {meant.Id} \"{meant.Name}\" is. Take that one, or repeat this step if you are sure");
         var check = guard.Check(verb, n, Now, Goal, "");
         bool invoked = false; int x = 0, y = 0; var approved = n.Name;
         for (int attempt = 0; ; attempt++)
@@ -281,7 +335,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             (x, y) = n.Center; stage.MakeRoom(n.R);
             stage.Status(Say(verb, n));
             await Travel(x, y, n.Name);
-            var live = eyes.Refresh(n) ?? throw No("control vanished before the click");
+            var live = eyes.Refresh(n) ?? throw No("control vanished before the click"); if (Proof.Renamed(n, live)) throw No($"Careful: it now says \"{Eyes.Clip(live.Name, 40)}\" instead of \"{Eyes.Clip(n.Name, 40)}\", so it was not clicked. Look again");
             if (attempt < 4 && (restless || Math.Abs(live.Center.X - x) + Math.Abs(live.Center.Y - y) > 3))
             {
                 // It is sliding or the page is still laying out. Wait for it to hold still, then go there.
@@ -330,12 +384,15 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         if (v != Verdict.Ask) return false;
         // Something the user allowed once is never done twice in the same task, however unsure the screen looks afterwards.
         if (approved.Contains(why)) throw No($"you already did this once with the user's approval ({why}). Never repeat it. If the screen does not show the result, finish and say it was done but the page shows no confirmation");
+        if (Settled(Guard.Kind(why))) throw No($"the user already approved this and it was done ({Approved}). Nothing new was written since, so this would do it a second time. Finish and say it was done, even if the page shows no confirmation");
         stage.Ring(r, "", At(null));
         bool ok; using (Meter.Time("approval")) ok = await stage.Review(why, ct); stage.Clear();
         if (!ok) { Question = $"I stopped before I could {why}. You can do that step yourself, or tell me what to change."; throw No("the user did not approve this step"); }
-        Active(); approved.Add(why); return true;
+        Active(); approved.Add(why); settled[Guard.Kind(why)] = written; return true;
     }
-    readonly HashSet<string> approved = [];
+    readonly HashSet<string> approved = []; readonly Dictionary<string, int> settled = []; int written;
+    /// <summary>Sending or buying was approved and done, and nothing has been typed since. Doing it again by another button or key would only double it.</summary>
+    bool Settled(string kind) => kind != "" && settled.TryGetValue(kind, out var then) && then == written;
     /// <summary>What the user allowed during this task.</summary>
     public string Approved => string.Join("; ", approved);
     static string Say(string verb, Node n) => (verb == "right" ? "Right-clicking " : verb == "double" ? "Opening " : "Clicking ") + (n.Name != "" ? Eyes.Clip(n.Name, 44) : "the " + n.Role);
@@ -408,7 +465,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         }
         if (doc && !theirs) mine[f.Key] = got;
         if (doc && !got.Contains(want)) throw No("Careful: the document did not take the text exactly as typed. Read it before going on.");
-        lastField = f; if (last) await Settle(before, 350, ct); else Now = eyes.Look();
+        written++; lastField = f; if (last) await Settle(before, 350, ct); else Now = eyes.Look();
         if (got == want || got.Contains(want)) return "ok, field now holds the text";
         return got == "" ? "typed, but the field does not report its text; check the screen" : $"typed, but the field now holds \"{Eyes.Clip(got, 60)}\"";
     }
@@ -443,6 +500,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     {
         Active(); var f = eyes.Focused();
         if (f is { Password: true }) throw No("private field. Ask the user to continue.");
+        if (f != null && !Guard.IsLookup(f) && Settled("send")) throw No($"the user already approved this and it was done ({Approved}). Enter would send it again. Finish and say it was done, even if the page shows no confirmation");
         await Cleared(guard.Check("enter", f, Now, Goal, ""), f?.R ?? default, ct);
         if (f != null && eyes.Focused()?.Key != f.Key) throw No("focus moved before Enter");
         if (Native.ModifierHeld()) throw No("a modifier key is being held down");

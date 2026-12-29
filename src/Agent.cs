@@ -18,6 +18,7 @@ sealed partial class Agent(Core core, IStage stage)
 
     /// <summary>The user wants to be told something, so "Done." is never an ending.</summary>
     [GeneratedRegex(@"\?|\b(what|which|who|whose|when|where|why|how (much|many|long|far|old|big|tall|often)|tell me|let me know|work out|calculate|compute|find out|figure out|solve|count|compare|convert|translate|summari[sz]e|percent|plus|minus|times|divided by)\b|\d\s*[-+*/x×÷%^]\s*\d", RegexOptions.IgnoreCase)] private static partial Regex Asks();
+    [GeneratedRegex(@"^(?:\W|please|can you|could you|glide)*(open|close|click|type|write|play|pause|resume|scroll|go|add|remove|delete|send|draw|copy|put|make|create|set|turn|choose|select|tick|fill|save|download|search|start|move|rename)\b", RegexOptions.IgnoreCase)] private static partial Regex Order();
     [GeneratedRegex(@"^\W*(i('m| am| have|'ve)? )?(all |it'?s )?(done|finished|completed?|ok(ay)?|ready)( (it|that|this|the task|as requested|for you))*\W*$", RegexOptions.IgnoreCase)] private static partial Regex Bare();
     public static void SelfTest()
     {
@@ -100,11 +101,11 @@ sealed partial class Agent(Core core, IStage stage)
         try
         {
             hands.Interrupt = () => steer != null ? "(stopped here: the user has a new instruction)" : null;
-            stage.Status("Looking"); int idle = 0, screenBefore = 0; string prior = ""; var did = new System.Text.StringBuilder(); int doubts = 0;
+            stage.Status("Looking"); int idle = 0, screenBefore = 0; string prior = ""; var did = new System.Text.StringBuilder(); int doubts = 0; var objected = new HashSet<string>(); var been = new Dictionary<string, int>();
             if (Shortcuts)
             {
                 if (Quick.Answer(goal) is { } answer) { kind = "instant"; steps = -1; Trace?.Invoke("  [instant] answered on this PC"); return End(answer, true); }
-                bool tabs = Quick.Tabs(goal); hands.Fresh(tabs); hands.Early = null; hands.Goal = goal;
+                bool tabs = Quick.Tabs(goal); hands.Fresh(tabs); hands.Early = null; hands.Goal = goal; hands.Sought = Quick.Sought(goal);
                 if (Quick.For(goal, hands.Now, core.Apps) is { } q)
                 {
                     kind = "instant"; steps = -1; Trace?.Invoke("  [instant] " + q.Lines.Replace("\n", " | ")); var r = await hands.Run(q.Lines, ct);
@@ -112,6 +113,21 @@ sealed partial class Agent(Core core, IStage stage)
                     var end = r.Split('\n')[^1]; aside += $"(A moment ago the user asked \"{Eyes.Clip(goal, 90)}\" and it was done.)\n";
                     if (!r.Contains("FAILED") && (end.Contains("-> ok") || end.Contains("nothing moved")) && Ending()) { if (end.Contains("-> ok")) return End(q.Said, true); if (end.Contains("nothing moved")) return End("That is as far as it goes.", true); }
                     kind = "model"; steps = 0; aside = ""; if (tabs) hands.Fresh();
+                }
+                else if (Quick.Halves(goal) is var (one, two) && Quick.For(one, hands.Now, core.Apps) is { } a)
+                {
+                    Trace?.Invoke("  [instant, first half] " + a.Lines.Replace("\n", " | ")); var r = await hands.Run(a.Lines, ct); if (hands.Question is { } ask && Ending()) return End(ask, false, true);
+                    if (!r.Contains("FAILED") && r.Contains("-> ok") && steer == null)
+                    {
+                        did.AppendLine(r); hands.Glance();
+                        if (Quick.For(two, hands.Now, core.Apps) is { } b)
+                        {
+                            Trace?.Invoke("  [instant, second half] " + b.Lines.Replace("\n", " | ")); var r2 = await hands.Run(b.Lines, ct); if (hands.Question is { } ask2 && Ending()) return End(ask2, false, true); did.AppendLine(r2);
+                            if (!r2.Contains("FAILED") && r2.Split('\n')[^1].Contains("-> ok") && Ending()) { kind = "instant"; steps = -1; aside += $"(A moment ago the user asked \"{Eyes.Clip(goal, 90)}\" and it was done.)\n"; return End(a.Said + " " + b.Said, true); }
+                            r += "\n" + r2;
+                        }
+                        aside = $"(Done already, do not do it again: {Eyes.Clip(one, 160)}. Still to do: {Eyes.Clip(two, 300)}\n{Private.Clean(Eyes.Clip(r, 500))})\n"; hands.Finished = hands.Claim = null;
+                    }
                 }
             }
             string lines; using (meter.Time("thinking")) lines = await first(ct); hands.Early = Preload ? (l, s) => Glimpse(l, s, ct) : null; think = brain.LastMs;
@@ -124,14 +140,16 @@ sealed partial class Agent(Core core, IStage stage)
                 did.AppendLine(log);
                 if (hands.Shortfall is { } sorry && Ending()) { hands.Shortfall = null; await brain.Close("The user was told it came out badly."); return End(sorry, false); }
                 string Said = spoken ? "(Spoken aloud. The transcript may misspell names; accept a name that sounds alike.) " : "";
-                bool asks = Asks().IsMatch(hands.Goal);
-                if (asks && steer == null && hands.Finished is { } empty && Bare().IsMatch(empty) && ++doubts <= 2) { hands.Finished = null; log = "done -> REJECTED: the user cannot see the result from that. Read it from the screen and finish with done ANSWER, where ANSWER contains the actual result."; Trace?.Invoke("  (no answer given)"); }
+                bool asks = Asks().IsMatch(hands.Goal); var said = hands.Finished ?? hands.Claim;
+                // Told apart on this PC: what the screen contradicts, and an ending without any step. Each is sent back once.
+                if (said != null && !hands.Confirmed && steer == null && (Proof.Against(said, hands.Now, did.ToString()) ?? (!asks && hands.Finished != null && Proof.Idle(did.ToString()) && Order().IsMatch(hands.Goal) ? "nothing has been done yet" : null)) is { } wrong && objected.Add(wrong)) { hands.Finished = hands.Claim = null; log += "\ndone -> REJECTED: " + wrong + "."; Trace?.Invoke($"  (not true: {wrong})"); }
+                if (asks && steer == null && hands.Finished is { } empty && (Bare().IsMatch(empty) || Proof.Hollow(hands.Goal, empty)) && ++doubts <= 2) { hands.Finished = null; log = "done -> REJECTED: the user cannot see the result from that. Read it from the screen and finish with done ANSWER, where ANSWER contains the actual result."; Trace?.Invoke("  (no answer given)"); }
                 if (hands.Finished is { } f && steer == null)
                 {
                     double? p = null;
                     if (hands.Confirmed) p = 1;
                     else using (meter.Time("check")) p = await core.Guard.Proven(Said + hands.Goal, f, did.ToString(), Private.Clean(hands.Now.Full())); Trace?.Invoke($"  [check {p:0.00}]");
-                    if ((p is null or > .4) && Ending()) { await brain.Close("ok"); return End(f, true); }
+                    if ((p is null or > .4) && Ending()) { await brain.Close("ok"); return End(f + (p == null && asks && Proof.Unseen(f, did + hands.Goal + hands.Now.Full()) ? " (I could not check this figure against the screen.)" : ""), true); }
                     if (steer == null && ++doubts > 2 && Ending()) { await brain.Close("stopped"); return End("I could not confirm this worked. " + f, false); }
                     hands.Finished = null; log = "done -> REJECTED by an independent check: the actions and screen do not show that every part of the request happened. Do the missing part, then finish. If it is impossible, use ask and say why." + (hands.Approved != "" ? $" Already done with the user's approval, never repeat it: {hands.Approved}." : "");
                 }
@@ -145,9 +163,10 @@ sealed partial class Agent(Core core, IStage stage)
                 if (hands.Question is { } q && Ending()) { await brain.Close("The user will answer next."); return End(q, false, true); }
                 hands.Finished = hands.Question = null; var wait = Stopwatch.StartNew();
                 // No-progress budget, separate from ordinary failures: same screen and same idea means it is stuck.
-                idle = hands.Now.Hash == screenBefore && (lines == prior || log.Contains("FAILED") || log.Contains("already failed")) ? idle + 1 : 0; prior = lines;
+                var deed = screenBefore + "|" + lines; bool rut = (been[deed] = been.GetValueOrDefault(deed) + 1) > 1; // going back and forth between two screens is no progress either
+                idle = rut || hands.Now.Hash == screenBefore && (lines == prior || log.Contains("FAILED") || log.Contains("already failed") || log.Contains("not done again")) ? idle + 1 : 0; prior = lines;
                 if (idle >= 5 && Ending()) { await brain.Close("stopped"); return End("I got stuck on this screen. " + Reason(log), false); }
-                var extra = ""; if (steer is { } s) { lock (door) { s = steer ?? s; steer = null; } goal += ". Then: " + s; extra = "USER: " + s + "\n(This changes or adds to the task. The newest instruction wins.)\n"; }
+                var extra = ""; if (steer is { } s) { lock (door) { s = steer ?? s; steer = null; } goal += ". Then: " + s; hands.Sought = null; extra = "USER: " + s + "\n(This changes or adds to the task. The newest instruction wins.)\n"; }
                 if (idle >= 2) extra += "You are not making progress. Try a clearly different approach, or look.\n";
                 stage.Status("Thinking"); using var thinking = meter.Time("thinking");
                 string? ready = null; var late = "";

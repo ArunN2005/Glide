@@ -18,6 +18,9 @@ sealed partial class Guard(HttpClient http, Func<string?> key)
     [GeneratedRegex(@"card.?number|cvv|cvc|security code|iban|routing number|social security|ssn|passport|one.?time|verification code|2fa|otp|\bpin\b|api.?key|secret|passcode|password", RegexOptions.IgnoreCase)] private static partial Regex Secret();
     [GeneratedRegex(@"search|find|query|filter|lookup|address|url|omnibox|location bar|buscar|busca|suche|recherch|chercher|cerca|pesquis|zoek|sök|поиск|ara\b|खोज|搜索|搜尋|検索|검색|بحث", RegexOptions.IgnoreCase)] private static partial Regex Lookup();
 
+    /// <summary>What an approved step comes to, so that the same thing is recognised when it is tried by another button or key.</summary>
+    public static string Kind(string why) => Regex.IsMatch(why, @"\b(send|post|publish|share|tweet|reply|submit|enviar|senden|envoyer|press enter|ctrl\+enter)\b", RegexOptions.IgnoreCase) ? "send" : Regex.IsMatch(why, @"\b(buy|pay|purchase|order|checkout|donate|transfer|book|bid|comprar|pagar|kaufen|bezahlen|acheter|payer)\b", RegexOptions.IgnoreCase) ? "pay" : "";
+    public static bool IsLookup(Node n) => Lookup().IsMatch(n.Name + " " + n.AutoId);
     public static bool OffLimits(string app) => Off().IsMatch(app);
     public static bool SecretField(Node n) => n.Password || Secret().IsMatch(n.Name + " " + n.AutoId);
 

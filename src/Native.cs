@@ -97,8 +97,9 @@ static unsafe class Native
         ShowWindowAsync(h, 1); Thread.Sleep(90);
         for (int i = 0; i < 3; i++)
         {
-            GetWindowRect(h, out var o); var v = Bounds(h); int l = v.L - o.L, t = v.T - o.T, r = o.R - v.R, b = o.B - v.B; SetWindowPos(h, 0, to.L - l, to.T - t, to.W + l + r, to.H + t + b, 0x0014 | 0x0040); Thread.Sleep(60);
-            v = Bounds(h); if (Math.Abs(v.L - to.L) + Math.Abs(v.R - to.R) + Math.Abs(v.T - to.T) + Math.Abs(v.B - to.B) < 8) return;
+            // 0x4000: the request is posted. Without it this call waits for the other program, for ever if that one hangs.
+            GetWindowRect(h, out var o); var v = Bounds(h); int l = v.L - o.L, t = v.T - o.T, r = o.R - v.R, b = o.B - v.B; SetWindowPos(h, 0, to.L - l, to.T - t, to.W + l + r, to.H + t + b, 0x0014 | 0x0040 | 0x4000);
+            for (int j = 0; j < 12; j++) { Thread.Sleep(25); v = Bounds(h); if (Math.Abs(v.L - to.L) + Math.Abs(v.R - to.R) + Math.Abs(v.T - to.T) + Math.Abs(v.B - to.B) < 8) return; }
         }
     }
     public static bool Small(IntPtr h) => Minimised(h);
@@ -174,7 +175,9 @@ static unsafe class Native
 
     static INPUT Key(ushort vk, bool up) => new() { type = 1, vk = vk, kflags = (up ? 2u : 0) | (vk is >= 0x21 and <= 0x2E or 0x5B ? 1u : 0) };
     static INPUT Uni(char c, bool up) => new() { type = 1, scan = c, kflags = 4u | (up ? 2u : 0) };
-    static bool Send(params INPUT[] i) => SendInput((uint)i.Length, i, sizeof(INPUT)) == i.Length;
+    /// <summary>The step on whose behalf input is sent. Once that step is cancelled or has run out of time, nothing more is pressed for it, however deep in the code it still is. Letting go of keys and buttons always works.</summary>
+    public static readonly AsyncLocal<CancellationToken> Leash = new();
+    static bool Send(params INPUT[] i) { if (Leash.Value.IsCancellationRequested && i.Any(x => x.type == 1 ? (x.kflags & 2) == 0 : (x.mflags & (2 | 8 | 0x800 | 0x1000)) != 0)) throw new OperationCanceledException(Leash.Value); return SendInput((uint)i.Length, i, sizeof(INPUT)) == i.Length; }
 
     public static bool Mouse(int x, int y, string button = "left", int times = 1)
     {

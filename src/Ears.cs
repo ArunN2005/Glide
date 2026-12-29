@@ -149,6 +149,7 @@ sealed class Ears(HttpClient http, Func<string, string?> key) : IDisposable
         Is(Run(Noise(1000, 40), Noise(1500, 3000, true), Noise(1200, 40)) is (1, 1, 1), "a sentence in a quiet room"); Is(Run(Noise(1000, 40), Noise(60, 9000), Noise(1500, 40)).Begun == 0, "a click");
         var fan = Run(Noise(20000, 700)); Is(fan.Begun <= 1 && fan.Begun == fan.Ended, $"a fan alone {fan}"); var both = Run(Noise(6000, 700), Noise(1500, 6000, true), Noise(2500, 700)); Is(both.Ended >= 1 && both.Begun == both.Ended, $"speech over a fan {both}");
         Is(Run(Noise(500, 40), Noise(1200, 3000, true), Noise(300, 40), Noise(1200, 3000, true), Noise(900, 40)) is (1, 1, 2), "a short pause does not end it");
-        Console.WriteLine($"ears {12 - bad}/12");
+        var two = Run(Noise(500, 0), Noise(900, 6000, true), Noise(700, 0), Noise(900, 6000, true), Noise(900, 0)); Is(two is (2, 2, 2), $"two sentences {two}");
+        Console.WriteLine($"ears {13 - bad}/13");
     }
 }

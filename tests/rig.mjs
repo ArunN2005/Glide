@@ -3,7 +3,7 @@ import {spawn,spawnSync} from 'node:child_process';import fs from 'node:fs';impo
 export const wait=ms=>new Promise(r=>setTimeout(r,ms)),exe=process.env.GLIDE_EXE||path.resolve('bin/Release/net8.0-windows/Glide.exe');
 const chrome='C:/Program Files/Google/Chrome/Application/chrome.exe';
 /** A recording with one burst of sound for each sentence. The fake AI supplies the words, so any sound will do. gaps: silence in ms before each. */
-export function wav(gaps,ms=900){const p=[];const add=(n,f)=>{const b=Buffer.alloc(n*32);if(f)for(let i=0;i<n*16;i++)b.writeInt16LE(Math.round(Math.sin(i*.12)*9000*(.35+.65*Math.abs(Math.sin(i/2400)))),i*2);p.push(b)};for(const g of gaps){add(g,false);add(ms,true)}add(900,false);const d=Buffer.concat(p),f=path.join(os.tmpdir(),`glide-say-${process.pid}.wav`);fs.writeFileSync(f,Buffer.concat([Buffer.alloc(44),d]));return f}
+let nth=0;export function wav(gaps,ms=900){const p=[];const add=(n,f)=>{const b=Buffer.alloc(n*32);if(f)for(let i=0;i<n*16;i++)b.writeInt16LE(Math.round(Math.sin(i*.12)*9000*(.35+.65*Math.abs(Math.sin(i/2400)))),i*2);p.push(b)};for(const g of gaps){add(g,false);add(ms,true)}add(900,false);const d=Buffer.concat(p),f=path.join(os.tmpdir(),`glide-say-${process.pid}-${++nth}.wav`);fs.writeFileSync(f,Buffer.concat([Buffer.alloc(44),d]));return f}
 let srv;
 /** c: {page, script, args, secs, size}. Returns what Glide printed, what the page reported and what the fake AI saw. */
 export async function run(c){
@@ -15,7 +15,7 @@ export async function run(c){
 }
 /** T: [name, case, check]. A check returns true or a complaint. */
 export async function all(T,only){
-  let bad=0,n=0;const t0=Date.now();for(const [name,c,ok] of T.filter(t=>!only||only.split(',').some(x=>t[0].includes(x)))){n++;let r=await run(c);if(!r.painted){console.log('(Chrome never painted, once more)');r=await run(c)}let g;try{g=r.hung?'did not end in time':ok(r)}catch(e){g=String(e)}if(r.f.of('REAL KEY').length)g='a real key was sent';
+  const [lane,lanes]=(process.env.SHARD||'1/1').split('/').map(Number);let bad=0,n=0;const t0=Date.now();for(const [name,c,ok] of T.filter((t,i)=>(!only||only.split(',').some(x=>t[0].includes(x)))&&i%lanes===lane-1)){n++;let r=await run(c);if(!r.painted){console.log('(Chrome never painted, once more)');r=await run(c)}let g;try{g=r.hung?'did not end in time':ok(r)}catch(e){g=String(e)}if(r.f.of('REAL KEY').length)g='a real key was sent';
     console.log(g===true?'PASS':'FAIL',name,((/\n\s+([\d.]+) s, /.exec(r.o)||[])[1]||'?')+' s',(/requests \d+[^\]]*/.exec(r.o)||[''])[0],'|',(/= (DONE|ASKS|STOPPED).*/.exec(r.o)||['no end'])[0].slice(0,110));if(g!==true){bad++;console.log('   '+g+'\n'+r.o.split('\n').map(x=>'   '+x.slice(0,260)).join('\n').slice(0,5000)+'\n   page: '+JSON.stringify(r.log).slice(0,700)+'\n   AI: '+JSON.stringify(r.f.log.map(x=>[x.t,x.kind,(x.text||x.words||x.which||x.model||'').slice(0,90)])).slice(0,1500))}}
   srv?.close();console.log(`${n-bad}/${n} passed in ${Math.round((Date.now()-t0)/1000)} s`);process.exit(bad?1:0);
 }

@@ -7,7 +7,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    check: number | null | {after}   say: what the microphone "heard", or {text, after, drop, interim} */
 export async function fake(script={},port=0){
   const log=[],socks=new Set(),n={};let open=0,setups=0,first=Date.now();
-  const next=k=>{const l=script[k]??[],i=n[k]=(n[k]??-1)+1;const e=l.length?l[Math.min(i,l.length-1)]:undefined;return typeof e==='function'?e(i):e};
+  const next=k=>{const l=script[k]??[],i=n[k]=(n[k]??-1)+1;if(typeof l==='function')return l(i);return l.length?l[Math.min(i,l.length-1)]:undefined};
   const note=(kind,x)=>{log.push({t:Date.now()-first,kind,...x})};
   const srv=http.createServer(async(q,a)=>{
     const parts=[];for await(const c of q)parts.push(c);const raw=Buffer.concat(parts),url=q.url;let body={};try{body=JSON.parse(raw.toString())}catch{}

@@ -13,15 +13,17 @@ sealed class Meter
     static readonly int[] asked = new int[4]; public enum Ask { Main, Backup, Plan, Check }
     public static void Count(Ask a) => Interlocked.Increment(ref asked[(int)a]);
     public static string Asked => $"requests {asked.Sum()}: main {asked[0]}, backup {asked[1]}, planning {asked[2]}, checks {asked[3]}";
-    readonly Dictionary<string, double> ms = []; int depth;
-    public void Reset() { Array.Clear(asked); ms.Clear(); depth = 0; }
+    readonly Dictionary<string, double> ms = []; int depth, human;
+    /// <summary>The person is doing something or deciding. Time limits stand still meanwhile.</summary>
+    public bool Human => Volatile.Read(ref human) > 0;
+    public void Reset() { Array.Clear(asked); ms.Clear(); depth = 0; Volatile.Write(ref human, 0); }
     public double this[string part] => ms.GetValueOrDefault(part);
     /// <summary>Times a stretch. A stretch inside another counts once, for the outer one.</summary>
-    public IDisposable Time(string part) { depth++; return new Span(this, part, depth == 1); }
+    public IDisposable Time(string part) { depth++; if (part is "user" or "approval") Interlocked.Increment(ref human); return new Span(this, part, depth == 1); }
     sealed class Span(Meter m, string part, bool counts) : IDisposable
     {
         readonly Stopwatch sw = Stopwatch.StartNew(); bool over;
-        public void Dispose() { if (over) return; over = true; m.depth = Math.Max(0, m.depth - 1); if (counts) m.ms[part] = m.ms.GetValueOrDefault(part) + sw.Elapsed.TotalMilliseconds; }
+        public void Dispose() { if (over) return; over = true; m.depth = Math.Max(0, m.depth - 1); if (part is "user" or "approval") Interlocked.Decrement(ref m.human); if (counts) m.ms[part] = m.ms.GetValueOrDefault(part) + sw.Elapsed.TotalMilliseconds; }
     }
     public string Line(double seconds) => string.Join(", ", Parts.Where(p => this[p] >= 1).Select(p => $"{p} {this[p] / 1000:0.00}")) + $", rest {Math.Max(0, seconds - Parts.Sum(p => this[p]) / 1000):0.00}";
 

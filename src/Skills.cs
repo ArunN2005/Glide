@@ -47,7 +47,7 @@ sealed partial class Hands
     /// <summary>Teaching: waits for the person to do the step themselves, then looks again.</summary>
     async Task<string> TheirTurn(CancellationToken ct)
     {
-        int edits = Native.UserEdits; var before = eyes.Look(); stage.Status("Your turn"); stage.Linger(125); var sw = Stopwatch.StartNew();
+        using var _ = Meter.Time("user"); int edits = Native.UserEdits; var before = eyes.Look(); stage.Status("Your turn"); stage.Linger(125); var sw = Stopwatch.StartNew();
         while (Native.UserEdits == edits && sw.Elapsed.TotalSeconds < 120) { if (Interrupt() != null) return "interrupted"; await Task.Delay(60, ct); }
         if (Native.UserEdits == edits) return "the user has not done it after two minutes"; await Task.Delay(250, ct); await Settle(before, 900, ct); seen = Native.UserEdits; work = Now.Hwnd; stage.Wipe(); pointing = 0; return "ok, the user did something, see the screen";
     }
@@ -150,7 +150,7 @@ sealed partial class Hands
             {
                 count++;
                 ct.ThrowIfCancellationRequested(); if (Interrupt() != null) return "stopped part way through the drawing: the user has a new instruction";
-                if (Native.UserIdle < 300) { var w = Stopwatch.StartNew(); stage.Status("Waiting while you take over"); while (Native.UserIdle < 900) await Task.Delay(50, ct); Native.Activate(h); stage.Status("Drawing " + Eyes.Clip(what, 36)); yours += w.Elapsed.TotalSeconds; }
+                if (Native.UserIdle < 300) { using var _ = Meter.Time("user"); var w = Stopwatch.StartNew(); stage.Status("Waiting while you take over"); while (Native.UserIdle < 900) await Task.Delay(50, ct); Native.Activate(h); stage.Status("Drawing " + Eyes.Clip(what, 36)); yours += w.Elapsed.TotalSeconds; }
                 if (Native.GetForegroundWindow() != h) { Native.Activate(h); await Task.Delay(60, ct); if (Native.GetForegroundWindow() != h) throw No("the drawing window went away"); }
                 var lap = Stopwatch.StartNew();
                 if (colours.Count > 0 && held != s.Color) { var c = colours.First(p => p.Rgb == s.Color); if (c.Node == null || !eyes.Pattern(c.Node, "invoke")) { Native.Snap(c.X, c.Y); await Task.Delay(35, ct); } else await Task.Delay(12, ct); held = s.Color; tint += lap.Elapsed.TotalSeconds; lap.Restart(); }

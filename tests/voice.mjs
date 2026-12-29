@@ -1,7 +1,7 @@
 // People talking while a task runs: real app, real browser, fake AI and made-up sentences. Usage: node tests/voice.mjs [filter]
 import {all,wav} from './rig.mjs';
 const play='play Dark season 1 episode 3',steps=['click "Dark (2017)"',{lines:'click "Episode 3"\ndone Dark season 1 episode 3 is playing.',after:5200}],yes=[.95],risky=[.05];
-const voice=(say,gaps,script,extra={})=>({page:'films.html',script:{say,risky,check:yes,live:steps,...script},args:['--voice',wav(gaps)],secs:45,...extra});
+const voice=(say,gaps,script,extra={})=>({page:'films.html',script:{say,risky,check:yes,live:steps,http:[{dead:true}],...script},args:['--voice',wav(gaps)],secs:45,...extra});
 const forgotten=(r,...words)=>{const all=r.o+JSON.stringify(r.f.log.filter(x=>x.kind!=='heard'));const w=words.find(w=>all.includes(w));return w?`"${w}" was passed on or written down`:true};
 const T=[
  ['side talk: the task goes on',voice([play,'I think it is going to rain','open the door','yes'],[300,1500,500,500]),r=>r.l.play!=='Dark S1 E3'?'not playing':(r.o.match(/forgotten/g)||[]).length!==3?'should ignore three':forgotten(r,'going to rain','open the door')],
