@@ -5,9 +5,13 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -18,3 +22,20 @@ jobs:
       - name: Self-test
         shell: bash
         run: out/Glide/Glide.exe --selftest | tee test.txt; ! grep -q FAIL test.txt
+  # Real mouse, keyboard and browser on the runner's own desktop. No AI and no key.
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        run: dotnet build -c Release --nologo -v q
+      - name: Real browser, no AI
+        shell: bash
+        run: GLIDE_OFFLINE=1 node tests/core.mjs
