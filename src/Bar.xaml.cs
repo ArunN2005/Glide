@@ -130,6 +130,7 @@ sealed partial class Bar : Window, IStage
         {
             var v = new VoiceSession(Core, agent); void On(Action a) => Dispatcher.InvokeAsync(() => { if (voice == v) a(); });
             v.Hearing += t => On(() => Hint.Text = t); v.Begun += t => On(() => { Working(true); Unpoint(); Hint.Text = t; }); v.Finished += o => Dispatcher.InvokeAsync(() => Finish(o)); v.Ignored += () => On(() => { if (!agent.Busy) Hint.Text = "Listening"; });
+            v.Lost += () => On(() => { Listen(false); Say("The microphone stopped. Check that it is plugged in, then click the microphone again."); });
             v.NeedsClick += () => On(() => { if (review != null && !Message.Text.EndsWith(ByHand)) Message.Text += ByHand; }); v.Trouble += t => On(() => { if (agent.Busy) Status(t); else { Hint.Text = "Listening"; Say(t); } });
             v.Listen(); voice = v; MicBtn.Foreground = Theme.Accent; MicBtn.ToolTip = "Stop listening"; Hint.Text = "Listening"; Native.NoActivate(h, true);
             if (worked != IntPtr.Zero) Native.Activate(worked);

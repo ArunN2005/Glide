@@ -20,7 +20,12 @@ sealed class Groq(HttpClient http, Func<string?> key)
     /// <summary>Opens the connection early so the first step does not pay for it.</summary>
     public async Task Warm() { if (key() == null) return; try { using var q = To("models", null); using var _ = await http.SendAsync(q); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException or FormatException) { } }
 
-    static string Fit(string s) => s.Length <= 11000 ? s : s[..s.LastIndexOf('\n', 10900)] + "\n(more controls not listed, use find)";
+    /// <summary>A large page would use up a minute's allowance at once. What is out of view goes first, then the end.</summary>
+    static string Fit(string s)
+    {
+        if (s.Length <= 11000) return s; var l = s.Split('\n').Where(x => !x.EndsWith(" ~")).ToList(); s = string.Join('\n', l);
+        return (s.Length <= 10900 ? s : s[..s.LastIndexOf('\n', 10900)]) + "\n(more controls not listed, use find)";
+    }
 
     public async Task<string> Next(string rules, List<(string User, string Act)> turns, string message, byte[]? picture, CancellationToken ct)
     {

@@ -16,4 +16,5 @@ const cases=[
  ['will not overwrite selected text','My own note about eggs and milk for the weekend','key ctrl+a;;type {document} x;;type {document} x;;read',o=>/did not approve/.test(o)&&/text: My own note/.test(o)],
  ['refuses a picture with a password','Bank login password: Fak3$ecret for the test account only','look',o=>/looks like a password/.test(o)],
 ];
-for(const [n,t,s,ok] of cases){const o=await run(t,s);console.log(ok(o)?'PASS':'FAIL',n,ok(o)?(o.match(/\[(\d+) ms\]/)?.[1]+' ms'):'\n'+o.slice(0,900))}
+let bad=0;for(const [n,t,s,ok] of cases){const o=await run(t,s);bad+=!ok(o);console.log(ok(o)?'PASS':'FAIL',n,ok(o)?(o.match(/\[(\d+) ms\]/)?.[1]+' ms'):'\n'+o.slice(0,900))}
+process.exit(bad?1:0);

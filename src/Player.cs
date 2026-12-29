@@ -31,6 +31,9 @@ sealed class Player(Eyes eyes, Native.RECT area, IntPtr window, Func<string, byt
              repeatAfter({box,start:()=>clickText("Start"),rounds:8}) whole memory game where places light up and must be clicked back, one after another or all at once: does start(), then watches and repeats round after round. box covers the board. Returns rounds done. Do nothing slow between start and watching
              flashes({box,quiet:1000,first:6000}) one round of that: watches box and returns [{x,y,w,h}] of every place that lit up, in order, once nothing has lit up for quiet ms. Start the round first, call it at once. Then click them back in that order with sleep(60) between
              grid({box}) -> [{x,y,w,h,color,name}] equal-sized tiles in reading order, for boards and puzzles
+             rememberNumber({box,rounds:10,next:"next"}) number memory: reads the number while it is shown, several times over, waits until it is hidden, clicks the field, types it, presses Enter, then the next button. box covers the place of the number. The first number must be about to appear or on screen. Returns rounds done
+             seenOrNew({box,seen:"seen",fresh:"new",rounds:60}) verbal memory: one word at a time, press one button if it was shown before and the other if not. box covers the word but not the buttons and not the score. Returns words answered
+             whack({box,ms:30000,avoid:"red"}) moles and other things that pop up out of holes, on any background: call it while nothing is up yet or right after the start. Hits everything new inside box at once. only:"brown" or avoid:"red" (colour names) when some must not be hit. Returns hits
              typed(text,60) types a long text at 60 characters a second, for typing tests. 60 is safe, 120 is very fast. Get the text with passage(), which returns the whole longest paragraph on screen even when it spans several lines: click into it, then typed(passage(),90)
         ACT  click(x,y) rightClick(x,y) move(x,y) down(x,y) up(x,y) drag(x1,y1,x2,y2,ms) path([[x,y],...],ms)
              clickText("Start") clicks the control or text containing that, returns true if found
@@ -74,6 +77,29 @@ sealed class Player(Eyes eyes, Native.RECT area, IntPtr window, Func<string, byt
           const big=Math.max(0,...q.map(b=>b.n));return q.filter(b=>b.n>big*.45)};
         const repeatAfter=({box,start,rounds=10,quiet=900,gap=70}={})=>{let n=0,lit=null;if(start)start();while(n<rounds){const q=flashes({box,quiet,first:5000,lit});if(!q.length)break;if(!lit)lit={name:q[0].color,n:q[0].n};for(const p of q){click(p.x,p.y);sleep(gap)}n++;log('round '+n+': '+q.length+' places, lit '+q[0].color);sleep(150)}return n};
         const grid=({box=[0,0,1000,1000],min=300}={})=>{const o=objects({box,min,tol:14});if(!o.length)return[];const m=o.map(b=>b.n).sort((a,b)=>a-b)[o.length>>1];const g=o.filter(b=>b.n>m*.5&&b.n<m*2);const h=g[0]?g[0].h:1;return g.sort((a,b)=>Math.abs(a.y-b.y)>h*.5?a.y-b.y:a.x-b.x)};
+        const _within=(o,b)=>o.x>=b[0]&&o.x<=b[2]&&o.y>=b[1]&&o.y<=b[3],_all=[0,0,1000,1000];
+        const _see=box=>{const b=_b(box)||_all,r=read({box:b});return r.length?r:texts().filter(o=>_within(o,b)&&!/button|edit|link|document/.test(o.role))};
+        const _digits=box=>{const m=_see(box).map(l=>l.t.replace(/[oO]/g,'0').replace(/[lI|]/g,'1').replace(/[\s,.]/g,'')).filter(s=>/^\d+$/.test(s)).sort((a,b)=>b.length-a.length);return m[0]||number({box:_b(box)||_all})};
+        const _field=()=>texts().find(o=>o.role==='edit'&&o.y>0&&o.w>20);
+        const rememberNumber=({box=[0,0,1000,800],rounds=10,next='next',ms=85000}={})=>{let n=0,t=now(),old='';while(n<rounds&&now()-t<ms){
+          const votes={};let some=false,gone=0,w=now();while(now()-t<ms){const s=_digits(box);if(s&&s!==old){votes[s]=(votes[s]||0)+1;some=true;gone=0}else{if(!s)old='';if(some&&++gone>=2)break;if(!some&&now()-w>9000)return n}_tick()}
+          const best=Object.entries(votes).sort((a,b)=>b[1]-a[1]||b[0].length-a[0].length)[0];if(!best)return n;const f=waitFor(()=>_field(),2500);if(f)click(f.x,f.y);sleep(60);type(best[0]);sleep(60);key('enter');n++;log('number '+best[0]);old=best[0];
+          const go=waitFor(()=>find(next),2500);if(go)click(go.x,go.y)}return n};
+        const _far=(a,b)=>{if(Math.abs(a.length-b.length)>2)return 9;let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const q=[i];for(let j=1;j<=b.length;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=q}return p[b.length]};
+        const _word=s=>String(s).toLowerCase().replace(/[^\p{L}]/gu,'');
+        const seenOrNew=({box=[0,0,1000,600],seen='seen',fresh='new',rounds=60,ms=85000}={})=>{const known=new Set(),b=_b(box)||_all,skip=[_word(seen),_word(fresh)];
+          const at=s=>{const w=_word(s),l=texts().filter(o=>_word(o.t)===w);return l.find(o=>o.role==='button')||l[0]||find(s)};const S=at(seen),N=at(fresh);if(!S||!N){log('buttons not found');return 0}
+          const look=()=>{const l=_see(b).map(o=>({w:_word(o.t),h:o.h,t:o.t})).filter(o=>o.w.length>1&&!skip.includes(o.w)&&!/\d/.test(o.t)&&!/\s/.test(o.t.trim())).sort((p,q)=>q.h-p.h);return l[0]?l[0].w:''};
+          // The page's own text is spelt right where it can be read; the pixels are always up to date. So the pixels say when, the page says what.
+          const exact=w=>{let best=w,d=3;for(const o of texts())if(_within(o,b)){const x=_word(o.t),k=x&&!skip.includes(x)?_far(x,w):9;if(k<d){d=k;best=x}}return best};
+          let n=0,last='',t=now();while(n<rounds&&now()-t<ms){let w='';const ok=waitFor(()=>{const a=look();if(a&&a===w)return true;w=a;return false},4000);if(!ok)break;w=exact(w);const old=known.has(w);known.add(w);const p=old?S:N;click(p.x,p.y);n++;last=w;
+            waitFor(()=>{const a=look();return a&&_far(a,w)>1},450);if(find('game over')||find('try again'))break}log(n+' words, '+known.size+' different');return n};
+        const whack=({box=[0,0,1000,1000],ms=30000,min=150,only=null,avoid=null,count=999}={})=>{const b=_b(box)||_all;let hits=0,t=now(),quiet=now();const done=[];mark();
+          while(hits<count&&now()-t<ms){const c=changed({box:b,min}).filter(o=>{const q=o.w*_W/(o.h*_H);return q>.25&&q<4&&o.w<420&&o.h<620&&!done.some(d=>now()-d.t<350&&_near(d,o,Math.max(16,o.w/2)))});
+            const good=c.filter(o=>(!only||o.name===only||color(o.x,o.y)===only)&&(!avoid||(o.name!==avoid&&color(o.x,o.y)!==avoid&&blobs(avoid,{box:[o.x-o.w/2,o.y-o.h/2,o.x+o.w/2,o.y+o.h/2],min:Math.max(40,o.n*.18)}).length===0)));
+            if(good.length){const o=good[0];click(o.x,o.y);hits++;done.push({x:o.x,y:o.y,t:now()});quiet=now();if(done.length>12)done.shift();continue}
+            // What has been standing there for a while belongs to the board, for example a score or a hole left open.
+            if(c.length===0)quiet=now();else if(now()-quiet>2500){mark();quiet=now()}_tick()}log(hits+' hits');return hits};
         const typed=(s,cps=60)=>{const n=Math.max(2,Math.round(cps/25));s=String(s);const t=now();for(let i=0;i<s.length;i+=n){type(s.slice(i,i+n));const ahead=(i+n)*1000/cps-(now()-t);if(ahead>1)sleep(ahead)}};
         const path=(p,ms=300)=>_path(JSON.stringify(p),ms),log=v=>_log(typeof v==='string'?v:JSON.stringify(v)),console={log:(...a)=>a.forEach(log)};
         """;

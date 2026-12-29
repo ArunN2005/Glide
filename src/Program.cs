@@ -33,7 +33,7 @@ static class Program
         Net.Rehearse(Environment.GetEnvironmentVariable("GLIDE_TEST_SERVER")); // tests only, and only an address on this PC
         if (args[0] == "--trial") return await Trial.Run();
         if (args[0] == "--timings") { Console.WriteLine(Meter.Report()); return 0; }
-        if (args[0] == "--selftest") { Sensitive.SelfTest(); Private.SelfTest(); Agent.SelfTest(); Meant.SelfTest(); Ears.SelfTest(); Proof.SelfTest(); Eyes.SelfTest(); Quick.SelfTest(); return 0; }
+        if (args[0] == "--selftest") { Sensitive.SelfTest(); Private.SelfTest(); Agent.SelfTest(); Meant.SelfTest(); Ears.SelfTest(); Proof.SelfTest(); Eyes.SelfTest(); Brain.SelfTest(); Quick.SelfTest(); return 0; }
         var tells = opt("--marks") != null ? new Tells(new Eyes()) : null; var core = new Core(opt("--person") == "approve" ? new Approves() : tells ?? (IStage)new Hears()); core.Hands.Out.Trace = Console.WriteLine; if (opt("--scope") is { } sc) core.Eyes.Scope = new Regex(sc); if (opt("--engine") == "groq") core.Brain.UseGroq = true;
         if (opt("--prove") is { } cases)
         {

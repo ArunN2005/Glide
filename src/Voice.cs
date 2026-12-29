@@ -41,7 +41,7 @@ sealed unsafe class Mic : IDisposable
     [DllImport("winmm")] static extern int waveInReset(IntPtr h);
     [DllImport("winmm")] static extern int waveInClose(IntPtr h);
     readonly AutoResetEvent ready = new(false); volatile bool stop; readonly Thread thread;
-    public Mic(Vad vad)
+    public Mic(Vad vad, Action lost)
     {
         var f = new Fmt { tag = 1, ch = 1, rate = 16000, bps = 32000, align = 2, bits = 16 };
         if (waveInOpen(out var h, uint.MaxValue, ref f, ready.SafeWaitHandle.DangerousGetHandle(), 0, 0x50000) != 0) throw new InvalidOperationException("No microphone is available, or Windows is blocking access to it.");
@@ -49,11 +49,11 @@ sealed unsafe class Mic : IDisposable
         {
             const int N = 6, Len = 1280; int size = sizeof(Hdr); var hdr = (Hdr*)NativeMemory.AllocZeroed((nuint)(N * size)); var mem = (byte*)NativeMemory.Alloc(N * Len);
             for (int i = 0; i < N; i++) { hdr[i].data = (IntPtr)(mem + i * Len); hdr[i].len = Len; waveInPrepareHeader(h, hdr + i, size); waveInAddBuffer(h, hdr + i, size); }
-            waveInStart(h); int at = 0;
+            waveInStart(h); int at = 0; long last = Environment.TickCount64;
             while (!stop)
             {
-                ready.WaitOne(200);
-                while (!stop && (hdr[at].flags & 1) != 0) { vad.Feed(new ReadOnlySpan<byte>((void*)hdr[at].data, (int)hdr[at].rec)); hdr[at].flags &= ~1u; waveInAddBuffer(h, hdr + at, size); at = (at + 1) % N; }
+                ready.WaitOne(200); if (Environment.TickCount64 - last > 4000) { lost(); break; } // unplugged, or taken away by Windows
+                while (!stop && (hdr[at].flags & 1) != 0) { last = Environment.TickCount64; vad.Feed(new ReadOnlySpan<byte>((void*)hdr[at].data, (int)hdr[at].rec)); hdr[at].flags &= ~1u; waveInAddBuffer(h, hdr + at, size); at = (at + 1) % N; }
             }
             waveInReset(h); for (int i = 0; i < N; i++) waveInUnprepareHeader(h, hdr + i, size); waveInClose(h); NativeMemory.Free(hdr); NativeMemory.Free(mem);
         }) { IsBackground = true, Name = "microphone" };
@@ -80,9 +80,12 @@ sealed class VoiceSession : IDisposable
     {
         this.agent = agent; ears = core.Ears; ears.UseGroq = core.Brain.UseGroq; ears.Partly += OnPartly; meant = core.ForGlide;
         Vad = new(() => q.Writer.TryWrite((Part.Begin, null)), p => q.Writer.TryWrite((Part.Sound, p)), () => q.Writer.TryWrite((Part.End, null)), () => q.Writer.TryWrite((Part.Pause, null)));
-        _ = Task.Run(ears.Warm); _ = Task.Run(Pump);
+        _ = Task.Run(ears.Warm); _ = Task.Run(Pump); _ = Task.Run(Keep);
     }
-    public void Listen() => mic = new Mic(Vad);
+    public void Listen() => mic = new Mic(Vad, () => Lost?.Invoke());
+    public event Action? Lost;
+    /// <summary>Keeps the speech line ready between sentences, so the first words after a long silence are not the slow ones.</summary>
+    async Task Keep() { try { while (true) { await Task.Delay(5000, life.Token); if (!Vad.Open && q.Reader.Count == 0) await ears.Warm(); } } catch (OperationCanceledException) { } }
     void OnPartly(string t) { if (!agent.Busy) Hearing?.Invoke(Whole(t)); }
     string Whole(string t) { lock (gate) return held == "" ? t : held + " " + t; }
 

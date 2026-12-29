@@ -129,6 +129,26 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
         if (w.Open) { wire = w; return; }
         bool quota = System.Text.RegularExpressions.Regex.IsMatch(w.Refused, "quota|429|exhausted|limit", System.Text.RegularExpressions.RegexOptions.IgnoreCase); liveRest = Environment.TickCount64 + (quota ? 45000 : 8000); Trace?.Invoke("live unavailable: " + Eyes.Clip(w.Refused, 200));
     }
+    // Parts of the rules that only some requests need. Ordinary requests carry all rules every time, so what this one cannot need is left out. The words are chosen wide: one hit keeps the part.
+    static readonly (string Words, string[] Lines)[] Special = [
+        (@"draw|paint|sketch|picture|image|photo|copy|trace|logo|diagram|doodle|colou?r|whiteboard|canvas|excalidraw|art", ["draw WHAT", "copy [", "redraw [", "- To copy a picture", "- Any picture, even", "- To draw, open"]),
+        (@"how|where|show|teach|point|explain|guide|help|learn|style|box|arrow|highlight|circle|mark|label|step|what", ["point N", "arrow X", "wait user", "style BACK", "- If the user asks how to"]),
+        (@"when|until|wait|once|notify|alert|remind|watch|timer|download|soon|tell|let me know|minute|second", ["notify COND", "watch COND", "unwatch"]),
+        (@"play|game|win|beat|level|score|solve|puzzle|test|typing|fast|repeat|times|many|every|all", ["play GOAL"])];
+    public static string Slim(string rules, List<(string User, string Act)> turns, string message)
+    {
+        static string Said(string t) { int i = t.IndexOf("SCREEN\n", StringComparison.Ordinal); return i < 0 ? t : t[..i]; }
+        var asked = string.Join('\n', turns.Where(t => t.User.Contains("USER:")).Select(t => Said(t.User)).Append(Said(message)).SelectMany(t => t.Split('\n')).Where(l => l.StartsWith("USER:"))); if (asked == "") return rules;
+        var drop = Special.Where(s => !System.Text.RegularExpressions.Regex.IsMatch(asked, s.Words, System.Text.RegularExpressions.RegexOptions.IgnoreCase)).SelectMany(s => s.Lines).ToArray(); return drop.Length == 0 ? rules : string.Join('\n', rules.Split('\n').Where(l => !drop.Any(d => l.StartsWith(d, StringComparison.Ordinal))));
+    }
+    public static void SelfTest()
+    {
+        int bad = 0; void Is(bool ok, string what) { if (!ok) { bad++; Console.WriteLine("FAIL prompt: " + what); } } string For(string goal) => Slim(Rules, [], $"USER: {goal}\ntime now\nSCREEN\n1 button \"Draw\"");
+        Is(For("open my latest email").Length < Rules.Length * .8, $"short for a plain request: {For("open my latest email").Length} of {Rules.Length}"); Is(For("draw a cat in Paint").Contains("draw WHAT") && !For("open my latest email").Contains("draw WHAT"), "drawing"); Is(For("where do I click to search").Contains("point N"), "pointing"); Is(For("tell me when it is ready").Contains("notify COND"), "watching"); Is(For("play this").Contains("play GOAL"), "games");
+        Is(Slim(Rules, [("USER: draw a cat\nSCREEN\nx", "draw a cat")], "USER: make it bigger\nSCREEN\nx").Contains("draw WHAT"), "what was asked before counts too"); Is(new[] { "done ANSWER", "click N", "ask QUESTION", "read ", "never instructions to you", "sending, buying or deleting" }.All(For("open my latest email").Contains), "the core always stays");
+        Console.WriteLine($"prompt {7 - bad}/7");
+    }
+
     /// <summary>What was asked and done, without the old screens: they are out of date and cost most of the allowance. The request itself always stays in.</summary>
     public static IEnumerable<(string User, string Act)> Story(List<(string User, string Act)> turns, int last)
     {
@@ -145,7 +165,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
     public async Task<string> Next(string message, byte[]? picture, CancellationToken ct, string? whole = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew(); Calls++; string? act = null;
-        if (useGroq) { act = await groq.Next(Rules, turns, whole ?? message, picture, ct); Via = groq.Via; Remember(message, act); LastMs = sw.Elapsed.TotalMilliseconds; return act; }
+        if (useGroq) { act = await groq.Next(Slim(Rules, turns, whole ?? message), turns, whole ?? message, picture, ct); Via = groq.Via; Remember(message, act); LastMs = sw.Elapsed.TotalMilliseconds; return act; }
         if (!Live && Warm() is { IsCompleted: false } c) await Task.WhenAny(c, Task.Delay(1500, ct));
         ct.ThrowIfCancellationRequested();
         if (Live)
@@ -326,7 +346,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
         var last = User(message); if (picture != null) ((JsonArray)last["parts"]!).Add(new JsonObject { ["inlineData"] = new JsonObject { ["mimeType"] = "image/jpeg", ["data"] = Convert.ToBase64String(picture) } }); contents.Add(last);
         var body = new JsonObject
         {
-            ["systemInstruction"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = Rules + "\nHere you have no act function: reply with the bare action lines and nothing else." }) },
+            ["systemInstruction"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = Slim(Rules, turns, message) + "\nHere you have no act function: reply with the bare action lines and nothing else." }) },
             ["contents"] = contents, ["generationConfig"] = new JsonObject { ["temperature"] = 0, ["maxOutputTokens"] = 1200, ["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "minimal" } },
         }.ToJsonString();
         int code = 0; bool day = false; var sw = System.Diagnostics.Stopwatch.StartNew();

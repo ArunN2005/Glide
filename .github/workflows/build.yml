@@ -34,6 +34,9 @@ jobs:
           - { test: net, shard: 1/1 }
           - { test: voice, shard: 1/2 }
           - { test: voice, shard: 2/2 }
+          - { test: arcade, shard: 1/1 }
+          - { test: docs, shard: 1/1 }
+          - { test: start, shard: 1/1 }
           - { test: faults, shard: 1/3 }
           - { test: faults, shard: 2/3 }
           - { test: faults, shard: 3/3 }

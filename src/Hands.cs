@@ -79,7 +79,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
 
     public async Task<string> Run(string lines, CancellationToken ct)
     {
-        var log = new StringBuilder(); bool acted = false; Picture = null; Claim = null;
+        var log = new StringBuilder(); bool acted = false; Picture = null; Claim = null; var asked = Question;
         var steps = Split(lines);
         for (int i = 0; i < steps.Count; i++)
         {
@@ -87,7 +87,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             var m = Cmd().Match(steps[i]); if (!m.Success) { log.AppendLine($"{steps[i]} -> not an action"); continue; }
             string verb = m.Groups[1].Value.ToLowerInvariant(), arg = m.Groups[2].Value.Trim();
             if (Interrupt() is { } why) { log.AppendLine(why); break; }
-            await GiveWay(log, ct); if (Question != null) break; if (i > 0 && Gone(log)) break; if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
+            await GiveWay(log, ct); if (Question != asked) break; if (i > 0 && Gone(log)) break; if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
             // Success is only claimable from a screen seen after the last action, never in the same breath.
             if (verb == "done" && acted) { if (arg != "") Claim = arg; log.AppendLine("done -> not proven by the screen yet. Look at it below: do what is missing, or finish now with the true result."); break; }
             // A step that failed on this exact screen will fail again. Demand a different approach.

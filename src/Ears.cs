@@ -17,7 +17,7 @@ sealed class Ears(HttpClient http, Func<string, string?> key) : IDisposable
 {
     public const string LiveModel = "gemini-transcribe-live-1", FileModel = "gemini-transcribe-1"; static readonly string[] Whispers = ["whisper-large-v3", "whisper-large-v3-turbo"];
     public bool UseGroq; public Action<string>? Trace; public event Action<string>? Partly;
-    Wire? wire; Task? opening; long tired; readonly MemoryStream pcm = new(); readonly List<byte> chunk = []; bool streaming; readonly Rest rest = new();
+    Wire? wire; Task? opening; long tired, born; readonly MemoryStream pcm = new(); readonly List<byte> chunk = []; bool streaming; readonly Rest rest = new();
     /// <summary>The words as understood so far, while someone is still speaking.</summary>
     public string Sofar { get; private set; } = "";
 
@@ -29,9 +29,10 @@ sealed class Ears(HttpClient http, Func<string, string?> key) : IDisposable
     static JsonArray List(IEnumerable<string> l) => new([.. l.Select(x => (JsonNode)x)]);
 
     // ---- one sentence --------------------------------------------------------------------------------------------
+    /// <summary>Opens the line, or renews it before the ten minutes are over that the service allows. Does nothing when it is fine.</summary>
     public Task Warm()
     {
-        if (UseGroq || wire is { Open: true, Leaving: false } || Environment.TickCount64 < tired || key("Gemini") is not { } k) return Task.CompletedTask; if (opening is { IsCompleted: false }) return opening;
+        if (UseGroq || wire is { Open: true, Leaving: false } && Environment.TickCount64 - born < 540000 || Environment.TickCount64 < tired || key("Gemini") is not { } k) return Task.CompletedTask; if (opening is { IsCompleted: false }) return opening;
         return opening = Task.Run(async () =>
         {
             var old = wire; wire = null; old?.Dispose();
@@ -41,7 +42,7 @@ sealed class Ears(HttpClient http, Func<string, string?> key) : IDisposable
                 ["realtimeInputConfig"] = new JsonObject { ["automaticActivityDetection"] = new JsonObject { ["disabled"] = true } },
                 ["inputAudioTranscription"] = new JsonObject { ["languageCodes"] = List(Mine()), ["customVocabulary"] = List(Vocabulary) },
             }, Interim, 5000);
-            if (w.Open) wire = w; else { tired = Environment.TickCount64 + (Regex.IsMatch(w.Refused, "quota|429|exhausted", RegexOptions.IgnoreCase) ? 45000 : 6000); Trace?.Invoke("(live transcription unavailable: " + Eyes.Clip(w.Refused, 160) + ")"); }
+            if (w.Open) { wire = w; born = Environment.TickCount64; } else { tired = Environment.TickCount64 + (Regex.IsMatch(w.Refused, "quota|429|exhausted", RegexOptions.IgnoreCase) ? 45000 : 6000); Trace?.Invoke("(live transcription unavailable: " + Eyes.Clip(w.Refused, 160) + ")"); }
         });
     }
     void Interim(JsonObject m) { if (m.Str("serverContent", "interimInputTranscription", "text") is { Length: > 0 } t) { Sofar = t.Trim(); Partly?.Invoke(Sofar); } }
