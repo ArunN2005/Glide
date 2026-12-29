@@ -46,7 +46,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     sealed class Stop(string why) : Exception(why);
     static Stop No(string why) => new(why);
 
-    public void Fresh(bool light = false) { this.light = light; failed.Clear(); told.Clear(); Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = light ? eyes.Sketch() : eyes.Look(); Visit(); work = Now.Hwnd; seen = Native.UserEdits; }
+    public void Fresh(bool light = false) { this.light = light; failed.Clear(); told.Clear(); approved.Clear(); ended = ""; Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = light ? eyes.Sketch() : eyes.Look(); Visit(); work = Now.Hwnd; seen = Native.UserEdits; }
 
     /// <summary>
     /// The window this task is happening in. If the person clicks over to something else, Glide goes back to its own window when they pause,
@@ -64,7 +64,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
 
     public async Task<string> Run(string lines, CancellationToken ct)
     {
-        var log = new StringBuilder(); bool acted = false; Picture = null;
+        var log = new StringBuilder(); bool acted = false; Picture = null; Claim = null;
         var steps = Split(lines);
         for (int i = 0; i < steps.Count; i++)
         {
@@ -74,18 +74,19 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             if (Interrupt() is { } why) { log.AppendLine(why); break; }
             await GiveWay(log, ct); if (Return()) log.AppendLine("(the user looked at another window; this is the task window again)");
             // Success is only claimable from a screen seen after the last action, never in the same breath.
-            if (verb == "done" && acted) { log.AppendLine("done -> not yet. Check the screen below first, then finish."); break; }
+            if (verb == "done" && acted) { if (arg != "") Claim = arg; log.AppendLine("done -> not proven by the screen yet. Look at it below: do what is missing, or finish now with the true result."); break; }
             // A step that failed on this exact screen will fail again. Demand a different approach.
             var mark = verb + " " + arg + "@" + Now.Hash;
             if (failed.Contains(mark)) { log.AppendLine($"{steps[i]} -> already failed on this same screen, try a different way"); break; }
             if (verb is not ("done" or "say" or "note" or "look" or "read" or "point" or "clear")) Confirmed = false;
+            if (verb is not ("scroll" or "find" or "look" or "note")) ended = "";
             var sw = Stopwatch.StartNew(); touched = null;
             // While the last step's result is still settling, let the model start on the first screen that shows it.
             string step = steps[i], sofar = log.ToString(); bool ahead = i == steps.Count - 1 && verb is "click" or "double" or "enter" or "key" or "open" or "go" or "switch" or "scroll";
             early = ahead && i == steps.Count - 1 && Early is { } go ? s => { early = null; if (!s.Outside && !s.IsBlank && steer() == null) go($"{sofar}{step}{(touched != null ? $" ({touched})" : "")} -> ok", s); } : null;
             try
             {
-                var r = await Step(verb, arg, i == steps.Count - 1, ct);
+                var r = await Step(verb, arg, i == steps.Count - 1 || i == steps.Count - 2 && steps[^1].StartsWith("done "), ct);
                 Trace?.Invoke($"    {steps[i]}  ->  {Eyes.Clip(r, 160)}  ({sw.ElapsedMilliseconds} ms)");
                 log.AppendLine($"{steps[i]}{(touched != null ? $" ({touched})" : "")} -> {r}");
                 if (verb is "click" or "double" or "enter" or "open" or "go" or "switch" or "back" or "key") Visit();
@@ -104,6 +105,8 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         return log.ToString().TrimEnd();
     }
     public Action<string>? Trace; string? touched;
+    /// <summary>What the model said would be true once its steps were done. Nobody has checked it yet.</summary>
+    public string? Claim;
     /// <summary>Called at most once per batch, with the log so far and a screen that may still change.</summary>
     public Action<string, Snap>? Early; Action<Snap>? early; string? steer() => Interrupt();
 
@@ -167,7 +170,9 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             case "set": { var n = Target(arg, out var v); return eyes.Pattern(n, "range", v) ? "ok" : throw No("not an adjustable control"); }
             case "enter": return await Enter(last, ct);
             case "key": return await Key(arg, last, ct);
-            case "scroll": return await Scroll(arg, ct);
+            case "scroll":
+                // The far end is the far end: going there twice in a row only burns time and requests.
+                if (arg.Contains("far") && arg == ended) throw No("you are already at that end. To get text from this page use read, or find WORDS"); ended = arg.Contains("far") ? arg : ""; return await Scroll(arg, ct);
             case "tabs": return await OpenTabs(arg, ct);
             case "tab": return await ToTab(arg, ct);
             case "close": return await CloseTabs(arg, ct);
@@ -315,11 +320,16 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         (Verdict V, string Why) got; using (Meter.Time("safety")) got = await check; var (v, why) = got;
         if (v == Verdict.Never) throw No(why);
         if (v != Verdict.Ask) return false;
+        // Something the user allowed once is never done twice in the same task, however unsure the screen looks afterwards.
+        if (approved.Contains(why)) throw No($"you already did this once with the user's approval ({why}). Never repeat it. If the screen does not show the result, finish and say it was done but the page shows no confirmation");
         stage.Ring(r, "", At(null));
         bool ok; using (Meter.Time("approval")) ok = await stage.Review(why, ct); stage.Clear();
         if (!ok) { Question = $"I stopped before I could {why}. You can do that step yourself, or tell me what to change."; throw No("the user did not approve this step"); }
-        Active(); return true;
+        Active(); approved.Add(why); return true;
     }
+    readonly HashSet<string> approved = [];
+    /// <summary>What the user allowed during this task.</summary>
+    public string Approved => string.Join("; ", approved);
     static string Say(string verb, Node n) => (verb == "right" ? "Right-clicking " : verb == "double" ? "Opening " : "Clicking ") + (n.Name != "" ? Eyes.Clip(n.Name, 44) : "the " + n.Role);
 
     async Task<string> ClickAt(string arg, bool last, CancellationToken ct)
@@ -453,6 +463,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         }
         throw No(seen ? "the player did not change" : "no player with a pause or play button on this page");
     }
+    string ended = "";
     async Task<string> Key(string arg, bool last, CancellationToken ct)
     {
         Active(); var combo = arg.Split(' ', 2)[0].ToLowerInvariant();

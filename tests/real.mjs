@@ -1,7 +1,7 @@
 // Thirty everyday requests on real public sites and Windows apps, scored by what really happened. Signed out, nothing bought, sent or posted.
 // Usage: node tests/real.mjs 1-6    Results are added to shots/real.jsonl
 import {spawn,spawnSync} from 'node:child_process';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
-const exe=path.resolve('bin/Release/net8.0-windows/Glide.exe'),wait=ms=>new Promise(r=>setTimeout(r,ms)),W='https://en.wikipedia.org/wiki/';
+const exe=process.env.GLIDE_EXE||path.resolve('bin/Release/net8.0-windows/Glide.exe'),wait=ms=>new Promise(r=>setTimeout(r,ms)),W='https://en.wikipedia.org/wiki/';
 const url=re=>async p=>re.test(decodeURIComponent(await p('location.href')||'')),said=re=>async(p,o)=>re.test(o),both=(a,b)=>async(p,o)=>await a(p,o)&&await b(p,o);
 const T=[
  ['wiki search','https://en.wikipedia.org/wiki/Main_Page','search for Ada Lovelace and open her article',url(/wiki\/Ada_Lovelace/)],
@@ -10,7 +10,7 @@ const T=[
  ['wiki lookup',W+'Main_Page','what is the area of Iceland in square kilometres? look it up here',said(/= DONE.*\b(10[23][, ]?\d{3})\b/)],
  ['wiki chain',W+'Main_Page','open the article about Mount Everest, then go to the article of the first person listed as having climbed it',url(/Edmund_Hillary|Tenzing_Norgay/)],
  ['hn comments','https://news.ycombinator.com/','open the comments of the third story',async p=>{const id=await p('location.href');return /item\?id=\d+/.test(id)&&id.includes(ctx.third)},"[...document.querySelectorAll('.athing')][2].id"],
- ['hn read','https://news.ycombinator.com/','what is the top story right now and how many points does it have?',async(p,o)=>{const [t,n]=ctx.third.split('|');return o.toLowerCase().includes(t.slice(0,18).toLowerCase())&&o.slice(o.lastIndexOf('= ')).includes(n)},"document.querySelector('.titleline a').innerText+'|'+(document.querySelector('.score')||{innerText:'0'}).innerText.split(' ')[0]"],
+ ['hn read','https://news.ycombinator.com/','what is the top story right now and how many points does it have?',async(p,o)=>{const [t,n]=ctx.third.split('|');return o.toLowerCase().includes(t.slice(0,18).toLowerCase())&&o.slice(o.lastIndexOf('= ')).replace(/,/g,'').includes(n)},"document.querySelector('.titleline a').innerText+'|'+(document.querySelector('.score')||{innerText:'0'}).innerText.split(' ')[0]"],
  ['hn next','https://news.ycombinator.com/','go to page 3 of the stories',url(/p=3/)],
  ['youtube search','https://www.youtube.com/','search for how to tie a tie',url(/results\?search_query=how.to.tie/)],
  ['youtube play','https://www.youtube.com/','play the video Big Buck Bunny and then pause it',async p=>/watch/.test(await p('location.href'))&&await p("document.querySelector('video').paused&&document.querySelector('video').currentTime>0")&&/bunny/i.test(await p('document.title')),'',"(()=>{const v=document.querySelector('video'),b=document.querySelector('.ytp-play-button');return JSON.stringify({paused:v.paused,at:v.currentTime,ad:!!document.querySelector('.ad-showing'),title:document.title,button:b&&(b.getAttribute('aria-label')||b.title)})})()"],
@@ -38,7 +38,7 @@ const T=[
 const [a,b]=(process.argv[2]||'1-30').split('-').map(Number),pick=(process.argv[2]||'').includes(',')?process.argv[2].split(',').map(Number):null,ctx={third:''};
 const run=p=>spawnSync('powershell',['-NoProfile','-Command',p]).stdout.toString().trim();const before=run('(Get-Process mspaint,CalculatorApp -EA 0).Id');
 const prof=fs.mkdtempSync(path.join(os.tmpdir(),'glide-test-'));let br;
-const list=async()=>{for(let k=0;k<100;k++){try{return (await (await fetch('http://127.0.0.1:9333/json')).json()).filter(x=>x.type==='page')}catch{await wait(80)}}throw Error('Chrome did not start')};
+const list=async()=>{for(let k=0;k<300;k++){try{return (await (await fetch('http://127.0.0.1:9333/json')).json()).filter(x=>x.type==='page')}catch{await wait(80)}}throw Error('Chrome did not start')};
 const ev=async(id,e)=>{const t=(await list()).find(x=>x.id===id);if(!t)return'';const ws=new WebSocket(t.webSocketDebuggerUrl);await new Promise(r=>{ws.onopen=r;ws.onerror=r});const v=await new Promise(r=>{ws.onmessage=m=>r(JSON.parse(m.data).result?.result?.value);ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression:e,returnByValue:true}}));setTimeout(()=>r(undefined),2500)});ws.close();return v};
 if(!br){br=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',[`--user-data-dir=${prof}`,'--remote-debugging-port=9333','--no-first-run','--disable-sync','--mute-audio','--no-default-browser-check','--disable-search-engine-choice-screen','--disable-features=CalculateNativeWinOcclusion','--start-maximized','--new-window','about:blank'],{stdio:'ignore'});await list();await wait(600)}
 for(const i of pick||Array.from({length:(b||a)-a+1},(_,k)=>a+k)){
@@ -50,8 +50,8 @@ for(const i of pick||Array.from({length:(b||a)-a+1},(_,k)=>a+k)){
   if(check!=='look')try{pass=!!await check(e=>ev(vis,e),o)}catch(e){pass=false;o+='\n(check: '+e.message+')'}else spawnSync('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','tests/shot.ps1',start?title.slice(0,8):'Paint$',path.resolve('shots',`real-${i}.png`),'900']);
   if(why)console.log('   ',await ev(vis,why));
   if(start)at=String(await ev(vis,'location.href')).slice(0,110);const m=/([\d.]+) s, (\d+) model turns, ([\d.]+) s thinking, (\d+)/.exec(o)||[];
-  const rec={i,name,pass,secs:+m[1]||Math.round((Date.now()-t0)/100)/10,turns:+m[2]||0,slow:+m[4]||0,end:(/= (DONE|ASKS|STOPPED).*/.exec(o)||['no answer'])[0].slice(0,170),at};fs.appendFileSync(process.env.OUT||'shots/real.jsonl',JSON.stringify(rec)+'\n');fs.writeFileSync(`shots/real-${i}.txt`,o);
-  console.log(pass===null?'LOOK':pass?'PASS':'FAIL',i,name,rec.secs+' s',rec.turns+' turns',rec.slow?rec.slow+' fallbacks':'','|',rec.end,'|',at);
+  const rec={i,name,pass,secs:+m[1]||Math.round((Date.now()-t0)/100)/10,turns:+m[2]||0,slow:+m[4]||0,asks:+(/\[requests (\d+)/.exec(o)||[])[1]||0,kinds:(/\[requests \d+: ([^\]]*)/.exec(o)||[])[1]||'',limit:/quota|\b429\b/i.test(o),end:(/= (DONE|ASKS|STOPPED).*/.exec(o)||['no answer'])[0].slice(0,170),at};fs.appendFileSync(process.env.OUT||'shots/real.jsonl',JSON.stringify(rec)+'\n');fs.writeFileSync(`shots/${process.env.TAG||'real'}-${i}.txt`,o);
+  console.log(pass===null?'LOOK':pass?'PASS':'FAIL',i,name,rec.secs+' s',rec.turns+' turns',rec.asks+' requests',rec.limit?'(LIMIT HIT)':'',rec.slow?rec.slow+' fallbacks':'','|',rec.end,'|',at);
 }
 spawnSync('taskkill',['/pid',String(br.pid),'/T','/F']);const old=before.split(/\s+/);for(const id of run('(Get-Process mspaint,CalculatorApp -EA 0).Id').split(/\s+/))if(id&&!old.includes(id))spawnSync('taskkill',['/pid',id,'/F']);
 await wait(400);try{fs.rmSync(prof,{recursive:true,force:true})}catch{}process.exit(0);

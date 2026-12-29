@@ -53,11 +53,12 @@ static partial class Quick
             case "refresh" or "reload" or "refresh the page" or "reload the page" or "refresh this page" when web: return new("key f5", "Reloaded the page.");
             case "new tab" or "open a new tab" or "open new tab" when web: return new("key ctrl+t", "Opened a new tab.");
         }
+        if (Rule(g, s, apps) is { } rule) return rule;
         if ((m = Media().Match(g)).Success)
         {
             var want = m.Groups[1].Value.ToLowerInvariant() switch { "unpause" or "resume" or "play" => "play|resume", var w => w };
             var hit = s.Nodes.Where(n => n.Interactive && n.Enabled && n.Role == "button" && Regex.IsMatch(n.Name, $@"^(?:{want})(?: video| audio| track| music)?(?: \(\w\))?(?: keyboard shortcut \w)?$", RegexOptions.IgnoreCase)).ToList();
-            return hit.Count == 1 ? new("click " + hit[0].Id, m.Groups[1].Value.ToLowerInvariant() switch { "pause" => "Paused.", "mute" => "Muted.", "unmute" => "Unmuted.", _ => "Playing." }) : null;
+            return hit.Count == 1 ? new(want == "pause" ? "pause" : want == "play|resume" ? "resume" : "click " + hit[0].Id, m.Groups[1].Value.ToLowerInvariant() switch { "pause" => "Paused.", "mute" => "Muted.", "unmute" => "Unmuted.", _ => "Playing." }) : null;
         }
         if ((m = ClickIt().Match(g)).Success)
         {

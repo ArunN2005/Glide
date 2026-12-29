@@ -12,9 +12,9 @@ sealed partial class Agent(Core core, IStage stage)
     public bool Busy => run != null; public Action<string>? Trace; string aside = "";
     /// <summary>On in the app, so its owner can see where time goes. Tests leave it off.</summary>
     public bool Record;
-    static readonly bool Shortcuts = Environment.GetEnvironmentVariable("GLIDE_NOINSTANT") != "1", Early = Environment.GetEnvironmentVariable("GLIDE_NOEARLY") != "1";
-    /// <summary>How sure the checker must be to end a task before the model says so. Much stricter than for a claim the model makes itself.</summary>
-    const double Sure = .9; public const string Finished = "Everything requested is done, and the user did not ask to be told or shown anything.";
+    static readonly bool Shortcuts = Environment.GetEnvironmentVariable("GLIDE_NOINSTANT") != "1";
+    /// <summary>How sure the checker must be about a claim made before the result was seen. Stricter than for one made afterwards.</summary>
+    const double Sure = .8;
 
     /// <summary>The user wants to be told something, so "Done." is never an ending.</summary>
     [GeneratedRegex(@"\?|\b(what|which|who|whose|when|where|why|how (much|many|long|far|old|big|tall|often)|tell me|let me know|work out|calculate|compute|find out|figure out|solve|count|compare|convert|translate|summari[sz]e|percent|plus|minus|times|divided by)\b|\d\s*[-+*/x×÷%^]\s*\d", RegexOptions.IgnoreCase)] private static partial Regex Asks();
@@ -30,8 +30,8 @@ sealed partial class Agent(Core core, IStage stage)
     /// <summary>Redirects a running task instead of restarting it.</summary>
     public void Steer(string text) => steer = text;
 
-    /// <summary>Preloading can be switched off to compare speeds.</summary>
-    static readonly bool Preload = Environment.GetEnvironmentVariable("GLIDE_NOPRELOAD") != "1";
+    /// <summary>Asking before the page has settled. Off: measured on real sites, 11 of 13 such answers had to be thrown away, and each one used up free allowance. Kept for comparing.</summary>
+    static readonly bool Preload = Environment.GetEnvironmentVariable("GLIDE_PRELOAD") == "1";
     sealed record Guess(Task<string> Reply, Snap Seen, CancellationTokenSource Life); Guess? guess; public int Hits, Misses;
 
     /// <summary>Sends the first glimpse of the new screen, so the model thinks while the page is still settling.</summary>
@@ -75,7 +75,7 @@ sealed partial class Agent(Core core, IStage stage)
         var meter = hands.Meter; meter.Reset(); string kind = "model";
         Outcome End(string t, bool ok, bool ask = false)
         {
-            var o = new Outcome(t, ok, ask, sw.Elapsed.TotalSeconds, steps, think); Trace?.Invoke($"  [time: {meter.Line(o.Seconds)}]");
+            var o = new Outcome(t, ok, ask, sw.Elapsed.TotalSeconds, steps, think); Trace?.Invoke($"  [time: {meter.Line(o.Seconds)}]\n  [{Meter.Asked}]");
             hands.Past.Did(hands.Goal != "" ? hands.Goal : goal, t); if (Record && t != "Stopped.") meter.Save(brain.UseGroq ? "Groq" : "Gemini", kind, o); return o;
         }
         try
@@ -84,6 +84,7 @@ sealed partial class Agent(Core core, IStage stage)
             stage.Status("Looking"); int idle = 0, screenBefore = 0; string prior = ""; var did = new System.Text.StringBuilder(); int doubts = 0;
             if (heard == null && Shortcuts)
             {
+                if (Quick.Answer(goal) is { } answer) { kind = "instant"; steps = -1; Trace?.Invoke("  [instant] answered on this PC"); return End(answer, true); }
                 bool tabs = Quick.Tabs(goal); hands.Fresh(tabs); hands.Early = null; hands.Goal = goal;
                 if (Quick.For(goal, hands.Now, core.Apps) is { } q)
                 {
@@ -94,7 +95,7 @@ sealed partial class Agent(Core core, IStage stage)
                     kind = "model"; steps = 0; aside = ""; if (tabs) hands.Fresh();
                 }
             }
-            string lines; using (meter.Time("thinking")) lines = await first(ct); hands.Early = Preload ? (l, s) => Glimpse(l, s, ct) : null; Task<double?>? proof = null; int proofAt = 0; think = brain.LastMs;
+            string lines; using (meter.Time("thinking")) lines = await first(ct); hands.Early = Preload ? (l, s) => Glimpse(l, s, ct) : null; think = brain.LastMs;
             for (; steps < 60 && sw.Elapsed.TotalMinutes < 10; steps++)
             {
                 Trace?.Invoke($"  [{brain.Via} {brain.LastMs:0} ms] {lines.Replace("\n", " | ")}");
@@ -103,52 +104,47 @@ sealed partial class Agent(Core core, IStage stage)
                 var log = Private.Clean(await hands.Run(lines, ct));
                 did.AppendLine(log);
                 if (hands.Shortfall is { } sorry && steer == null) { hands.Shortfall = null; await brain.Close("The user was told it came out badly."); return End(sorry, false); }
+                string Said = heard != null ? "(Spoken aloud. The transcript may misspell names; accept a name that sounds alike.) " : "";
                 bool asks = Asks().IsMatch(hands.Goal);
                 if (asks && steer == null && hands.Finished is { } empty && Bare().IsMatch(empty) && ++doubts <= 2) { hands.Finished = null; log = "done -> REJECTED: the user cannot see the result from that. Read it from the screen and finish with done ANSWER, where ANSWER contains the actual result."; Trace?.Invoke("  (no answer given)"); }
                 if (hands.Finished is { } f && steer == null)
                 {
-                    // Checked against the same settled screen while the model was answering. A doubtful result is asked again with the actual claim.
-                    double? p = null; using (meter.Time("check")) if (!asks && proof != null && proofAt == hands.Now.Hash) p = await proof; proof = null;
+                    double? p = null;
                     if (hands.Confirmed) p = 1;
-                    if (p is null or <= .6) using (meter.Time("check")) p = await core.Guard.Proven((heard != null ? "(Spoken aloud. The transcript may misspell names; accept a name that sounds alike.) " : "") + hands.Goal, f, did.ToString(), Private.Clean(hands.Now.Full())); Trace?.Invoke($"  [check {p:0.00}]");
+                    else using (meter.Time("check")) p = await core.Guard.Proven(Said + hands.Goal, f, did.ToString(), Private.Clean(hands.Now.Full())); Trace?.Invoke($"  [check {p:0.00}]");
                     if (p is null or > .4) { await brain.Close("ok"); return End(f, true); }
                     if (++doubts > 2) { await brain.Close("stopped"); return End("I could not confirm this worked. " + f, false); }
-                    hands.Finished = null; log = "done -> REJECTED by an independent check: the actions and screen do not show that every part of the request happened. Do the missing part, then finish. If it is impossible, use ask and say why.";
+                    hands.Finished = null; log = "done -> REJECTED by an independent check: the actions and screen do not show that every part of the request happened. Do the missing part, then finish. If it is impossible, use ask and say why." + (hands.Approved != "" ? $" Already done with the user's approval, never repeat it: {hands.Approved}." : "");
+                }
+                // The model expected its last step to finish the job. One check of the settled screen decides, without asking the model again. An answer it has not seen yet never counts.
+                if (hands.Claim is { } c && steer == null)
+                {
+                    double? p = hands.Confirmed ? 1 : null; if (!asks && p == null) using (meter.Time("check")) p = await core.Guard.Proven(Said + hands.Goal, c, did.ToString(), Private.Clean(hands.Now.Full()));
+                    Trace?.Invoke(asks ? "  (claimed early, but an answer is wanted)" : $"  [claim {p:0.00}]"); if (!asks && p >= (hands.Approved != "" ? .4 : Sure)) { await brain.Close("ok"); return End(c, true); }
+                    if (hands.Approved != "") log += $"\n(Already done with the user's approval: {hands.Approved}. Do not do that again in any way, not with another button or key either. If no confirmation is visible, finish with done and say so.)";
                 }
                 if (hands.Question is { } q && steer == null) { await brain.Close("The user will answer next."); return End(q, false, true); }
                 hands.Finished = hands.Question = null; var wait = Stopwatch.StartNew();
-                proof = Preload && !log.Contains("FAILED") && !log.Contains("REJECTED") && steer == null ? core.Guard.Proven(heard != null ? "(Spoken aloud. The transcript may misspell names; accept a name that sounds alike.) " + hands.Goal : hands.Goal, Finished, did.ToString(), Private.Clean(hands.Now.Full())) : null; proofAt = hands.Now.Hash;
                 // No-progress budget, separate from ordinary failures: same screen and same idea means it is stuck.
                 idle = hands.Now.Hash == screenBefore && (lines == prior || log.Contains("FAILED") || log.Contains("already failed")) ? idle + 1 : 0; prior = lines;
                 if (idle >= 5) { await brain.Close("stopped"); return End("I got stuck on this screen. " + Reason(log), false); }
                 var extra = ""; if (steer is { } s) { goal = goal == "" ? s : goal + ". Then: " + s; extra = "USER: " + s + "\n(This changes or adds to the task. The newest instruction wins.)\n"; steer = null; heard = null; }
                 if (idle >= 2) extra += "You are not making progress. Try a clearly different approach, or look.\n";
-                stage.Status("Thinking"); using var thinking = meter.Time("thinking"); var proving = Stopwatch.StartNew();
+                stage.Status("Thinking"); using var thinking = meter.Time("thinking");
                 string? ready = null; var late = "";
                 if (guess is { } g)
                 {
                     guess = null; bool good = extra == "" && hands.Picture == null && Holds(g, hands.Now, log);
-                    if (good && await Over(g.Reply)) return End("Done.", true);
-                    try { ready = await g.Reply; } catch (Exception e) when (e is BrainException || e is OperationCanceledException && !ct.IsCancellationRequested) { }
+                                        try { ready = await g.Reply; } catch (Exception e) when (e is BrainException || e is OperationCanceledException && !ct.IsCancellationRequested) { }
                     if (good && ready != null) Hits++; else { if (ready != null) late = "(None of those actions were performed: the screen was still changing. Decide again from what follows.)\n"; ready = null; Misses++; }
                     Trace?.Invoke(ready != null ? $"  (preloaded, waited {wait.ElapsedMilliseconds} ms)" : $"  (preload dropped after {wait.ElapsedMilliseconds} ms)");
                 }
                 if (ready == null)
                 {
                     var reply = brain.Next($"{extra}{late}{log}\n\n{Screen(false)}", hands.Picture, ct); _ = reply.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                    if (extra == "" && hands.Picture == null && await Over(reply)) return End("Done.", true); ready = await reply;
+                    ready = await reply;
                 }
                 lines = ready; thinking.Dispose();
-                // The checker looks at the settled screen while the model thinks. If it is sure first, there is nothing left to ask.
-                async Task<bool> Over(Task<string> reply)
-                {
-                    if (asks || proof == null || !log.TrimEnd().Split('\n')[^1].Contains(" -> ok")) return false;
-                    var won = await Task.WhenAny(reply, proof) == proof; var p = won ? await proof : null;
-                    Trace?.Invoke(won ? $"  (checker first, {p:0.00} after {proving.ElapsedMilliseconds} ms)" : $"  (model first, {proving.ElapsedMilliseconds} ms)");
-                    if (!Early || p is not >= Sure || steer != null || reply.IsCompleted) return false;
-                    hands.Glance(); if (hands.Now.Hash != proofAt) return false;
-                    brain.Discard(reply, "The task was already finished."); return true;
-                }
                 // Keep watching while the model decides. A button that turned into something else meanwhile (Pause into Resume) must not be pressed on old information.
                 for (int again = 0; again < 2 && steer == null && Changed(lines) is { } what; again++)
                 {

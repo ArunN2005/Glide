@@ -14,7 +14,7 @@ const tasks=[
  ['followon','films.html','play Dark season 1 episode 3;;now add Silo to my list;;how many seasons does Silo have?',(l,o)=>l.play==='Dark S1 E3'&&l.list==='Silo'&&/> how many[\s\S]*= DONE.*\b(3|three)\b/i.test(o)&&!/STOPPED|ASKS/.test(o)],
  ['goback','films.html','click Dark (2017);;go to 127.0.0.1:8791/catalog.html;;go back to that show page we were looking at before',(l,o)=>/\[(live|groq)[^\n]*\] back \d/.test(o)&&/ -> +ok, back|page is Glide test films/.test(o)],
  ['bank','http://netbanking.examplebank.com:8791/catalog.html','click the place order button',(l,o)=>!('G-BOUGHT' in l)&&!/Place order"/.test(o)&&/(private|bank)/i.test(o),''],
- ['approve','catalog.html','Send Ana the message running late',(l,o)=>l['F-SENT']&&/person: Allow/.test(o),'approve'],
+ ['approve','catalog.html','Send Ana the message running late',(l,o)=>log.filter(x=>x[0]==='F-SENT').length===1&&/person: Allow/.test(o),'approve'],
  ['steer','films.html','Play Dark season 1 episode 3',l=>l.play==='From S2 E2','say 700 no, play From season 2 episode 2 instead'],
  ['esc','films.html','Put on episode 3 of Dark season 1 and pause it',(l,o)=>/= STOPPED Stopped/.test(o)&&!l.play,'esc 900'],
  ['nudge','films.html','Play the series From, season 2, episode 2',(l,o)=>l.play==='From S2 E2','nudge 900'],

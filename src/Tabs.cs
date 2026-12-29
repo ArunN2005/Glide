@@ -100,6 +100,7 @@ sealed partial class Hands
         if (what is "others" or "other" or "all others") go = tabs.Where(t => t != stay).ToList();
         else if (Regex.IsMatch(what, @"^last \d+$")) go = tabs.TakeLast(int.Parse(what[5..])).ToList();
         else go = Regex.Split(arg, @"\s*\|\s*").SelectMany(a => Which(tabs, a)).Distinct().ToList();
+        if (go.Count > 1 && what.StartsWith('"') && !what.Contains('|') && !Regex.IsMatch(Goal, @"\b(tabs|all|every|each|both)\b", RegexOptions.IgnoreCase)) throw No($"{go.Count} tabs match: " + string.Join(", ", go.Select(t => $"{tabs.IndexOf(t) + 1} {Eyes.Clip(t.Name, 40)}")));
         if (go.Count == 0) throw No($"no tab matches \"{arg}\". Open tabs: " + string.Join(", ", tabs.Select((t, i) => $"{i + 1} {Eyes.Clip(t.Name, 30)}")));
         // Closing can lose something typed on a page, so closing many, or the whole window, is shown first. A page with unsaved text also asks by itself.
         bool told = Regex.IsMatch(Goal, @"\b(close|shut|get rid|clean ?up|kill|remove)\b", RegexOptions.IgnoreCase); var names = string.Join(", ", go.Take(4).Select(t => Eyes.Clip(t.Name, 28))) + (go.Count > 4 ? $" and {go.Count - 4} more" : "");

@@ -9,8 +9,12 @@ sealed class Meter
 {
     public static readonly string[] Parts = ["thinking", "pointer", "page", "safety", "check", "approval", "user"];
     static string Path => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Glide", "timings.csv");
+    /// <summary>Requests sent to an AI since the task began: decisions by the main model, by a backup model, for planning, and by the checker.</summary>
+    static readonly int[] asked = new int[4]; public enum Ask { Main, Backup, Plan, Check }
+    public static void Count(Ask a) => Interlocked.Increment(ref asked[(int)a]);
+    public static string Asked => $"requests {asked.Sum()}: main {asked[0]}, backup {asked[1]}, planning {asked[2]}, checks {asked[3]}";
     readonly Dictionary<string, double> ms = []; int depth;
-    public void Reset() { ms.Clear(); depth = 0; }
+    public void Reset() { Array.Clear(asked); ms.Clear(); depth = 0; }
     public double this[string part] => ms.GetValueOrDefault(part);
     /// <summary>Times a stretch. A stretch inside another counts once, for the outer one.</summary>
     public IDisposable Time(string part) { depth++; return new Span(this, part, depth == 1); }

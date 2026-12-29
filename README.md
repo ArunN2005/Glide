@@ -121,7 +121,7 @@ flowchart LR
 
 - **It reads, it doesn't guess.** Glide uses the same labels screen readers use, and takes a picture only when a window has too few.
 - **It plans several steps at once**, so there are fewer waits for the AI.
-- **Easy requests skip the AI.** "Scroll down" or "open Calculator" run straight away.
+- **Easy requests skip the AI.** "Scroll down", "open YouTube and Gmail", "close the coffee tab" or "what is 18% of 2450" run straight away and use none of your free allowance.
 - **It checks its own work** against the screen before saying it is done.
 
 <details>

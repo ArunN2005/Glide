@@ -44,8 +44,11 @@ sealed partial class Guard(HttpClient http, Func<string?> key)
             case "clickat": act = $"click {typed}"; break;
             default: return (Verdict.Go, "");
         }
+        // Digits on a calculator and the buttons of a player change nothing outside the screen, so nobody needs asking.
+        if (verb is "click" or "double" && n?.Role == "button" && (Harmless().IsMatch(label) || s.App is "calculatorapp" or "applicationframehost" && s.Title == "Calculator" && !Weighty().IsMatch(label))) return (Verdict.Go, "");
         bool weighty = Weighty().IsMatch(label) || verb == "key";
-        var p = await Ask(act, s, goal);
+        // The same button in the same task needs one opinion, not one per press. Only a clear "harmless" is remembered.
+        var same = $"{act}|{s.App}|{s.Title}|{goal}"; if (cleared.Contains(same)) return (Verdict.Go, ""); var p = await Ask(act, s, goal); if (p is < .2) { if (cleared.Count > 200) cleared.Clear(); cleared.Add(same); }
         if (p is { } risk) return risk > .5 ? (Verdict.Ask, act) : (Verdict.Go, "");
         // The checker is unreachable: fall back to the word list and ask rather than guess.
         // Enter in a plain one-line field is a search unless something beside it sends, posts or buys.
@@ -53,6 +56,8 @@ sealed partial class Guard(HttpClient http, Func<string?> key)
         return weighty ? (Verdict.Ask, act) : (Verdict.Go, "");
     }
 
+    readonly HashSet<string> cleared = [];
+    [GeneratedRegex(@"^(play|pause|resume|mute|unmute|full ?screen|exit full ?screen|zoom (in|out)|search|open search( panel)?|menu|main menu|show (more|less)|expand|collapse|scroll (left|right)|home|season \d+|episode \d+.*)( \(\w\)| keyboard shortcut \w)?$", RegexOptions.IgnoreCase)] private static partial Regex Harmless();
     static bool Near(Native.RECT a, Native.RECT b) => a.L < b.R + 320 && b.L < a.R + 320 && a.T < b.B + 200 && b.T < a.B + 200;
     /// <summary>Tests only: behave as if the checker cannot be reached.</summary>
     public static bool Offline = Environment.GetEnvironmentVariable("GLIDE_OFFLINE") == "1";
@@ -122,13 +127,14 @@ sealed partial class Guard(HttpClient http, Func<string?> key)
         // The slow tail matters more than the median here, so a second identical request starts if the first is late.
         using var cts = new CancellationTokenSource(1600); var json = body.ToJsonString();
         var first = One(json, k, cts.Token);
-        if (await Task.WhenAny(first, Task.Delay(320)) == first && first.Result != null) return first.Result;
+        if (await Task.WhenAny(first, Task.Delay(900)) == first && first.Result != null) return first.Result;
         var second = One(json, k, cts.Token); var win = await await Task.WhenAny(first, second);
         win ??= await first ?? await second; cts.Cancel(); return win;
     }
 
     async Task<double?> One(string json, string k, CancellationToken ct)
     {
+        Meter.Count(Meter.Ask.Check);
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, "https://generativelanguage.googleapis.com/v1beta/decisions") { Version = new Version(2, 0), Content = new StringContent(json, Encoding.UTF8, "application/json") };

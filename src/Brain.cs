@@ -61,16 +61,19 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
         type 14 Joni Mitchell Blue
         enter
         click "Blue"
+        (the song list is not known yet, so stop here and look)
         Example. USER: open chapter 3 of the pottery course and start its quiz, on a page with 9 link "Pottery course":
         click 9
         click "Chapter 3"
         click "Start quiz"
+        done The chapter 3 quiz has started.
         How to work:
         - Plan the whole route in one call; every extra call costs the user time. A search is: type N words, then enter.
         - For a control you expect on a page that is not open yet, use its likely label in quotes instead of a number: click "Season 2". It waits for the control, needs exactly one match, and stops safely if you guessed wrong, so guessing the next one or two steps is free: a show page has "Season 2", an episode list has "Episode 2", a player has "Pause". Prefer numbers for what is already on screen. Never invent numbers.
         - Do exactly what was asked, then stop. "Search for X" ends when the results are on screen: do not open one unless asked. "Open X" ends when it is open.
         - When the user wants a result, a number or an answer, done must contain it: done 347 × 89 = 30,883. Never just "done".
-        - Finish the whole request. Call done alone, only after the current screen proves the result. Report only what you can see.
+        - Finish the whole request. When your lines should complete it, end them with done and one plain sentence about the result, in the same call: click "Pause", then done I paused it. It only counts if the screen then proves it, and it saves the user a wait.
+        - Never guess a result you have not seen. If the user wants information that is not on screen yet, leave done out, get there first, then answer from what you see.
         - open, go, click and enter already wait for the result to load. Add wait only for something slow, never as a pause.
         - If a step failed, do something different. Never repeat it unchanged.
         - If a sign-in, password, payment detail or captcha is needed, use ask and let the user do it. If a cookie banner blocks you, decline it.
@@ -132,7 +135,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
                 },
             }, limit.Token);
             var first = await box.Reader.ReadAsync(limit.Token);
-            ready = first["setupComplete"] != null; if (!ready) { rest = Environment.TickCount64 + 20000; Trace?.Invoke("live setup refused: " + first.ToJsonString()); }
+            ready = first["setupComplete"] != null; if (!ready) { rest = Environment.TickCount64 + (first.ToJsonString().Contains("quota") ? 45000 : 20000); Trace?.Invoke("live setup refused: " + first.ToJsonString()); }
         }
         catch (Exception e) when (e is WebSocketException or OperationCanceledException or ChannelClosedException) { Trace?.Invoke("live unavailable: " + e.Message); }
     }
@@ -208,7 +211,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
         if (picture != null) await Send(s, new JsonObject { ["realtimeInput"] = new JsonObject { ["video"] = new JsonObject { ["mimeType"] = "image/jpeg", ["data"] = Convert.ToBase64String(picture) } } }, ct);
         if (pendingCall is { } id) { pendingCall = null; await Reply(s, id, message, false, ct); }
         else await Send(s, new JsonObject { ["clientContent"] = new JsonObject { ["turns"] = new JsonArray(User(message)), ["turnComplete"] = true } }, ct);
-        return await Await(ct);
+        Meter.Count(Meter.Ask.Main); return await Await(ct);
     }
     static JsonObject User(string t) => new() { ["role"] = "user", ["parts"] = new JsonArray(new JsonObject { ["text"] = t }) };
     Task Reply(ClientWebSocket s, string id, string text, bool silent, CancellationToken ct)
@@ -235,7 +238,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
                 {
                     // It talked instead of acting. Take the words as the answer if they are one, otherwise ask once more.
                     if (nudged) return Spoken(said);
-                    nudged = true; said.Clear(); Trace?.Invoke("(spoke instead of acting, nudged)");
+                    nudged = true; Meter.Count(Meter.Ask.Main); said.Clear(); Trace?.Invoke("(spoke instead of acting, nudged)");
                     await Send(s, new JsonObject { ["clientContent"] = new JsonObject { ["turns"] = new JsonArray(User("That was not performed: only act(lines) does anything. Call act with your next action lines. If all is finished, that line is done followed by one complete sentence.")), ["turnComplete"] = true } }, ct);
                 }
             }
@@ -299,7 +302,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew(); using var limit = CancellationTokenSource.CreateLinkedTokenSource(both.Token); limit.CancelAfter(seconds * 1000);
                 using var req = new HttpRequestMessage(HttpMethod.Post, $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent") { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") }; req.Headers.Add("x-goog-api-key", k);
-                using var res = await http.SendAsync(req, limit.Token); code = (int)res.StatusCode; if (!res.IsSuccessStatusCode) { Trace?.Invoke($"  (planner {model} {code})"); return null; }
+                Meter.Count(Meter.Ask.Plan); using var res = await http.SendAsync(req, limit.Token); code = (int)res.StatusCode; if (!res.IsSuccessStatusCode) { Trace?.Invoke($"  (planner {model} {code})"); return null; }
                 var j = JsonNode.Parse(await res.Content.ReadAsStringAsync(limit.Token)); var t = string.Concat(j?["candidates"]?[0]?["content"]?["parts"]?.AsArray().Where(p => p?["thought"]?.GetValue<bool>() != true).Select(p => p?["text"]?.GetValue<string>()) ?? []);
                 Trace?.Invoke($"  (planner {model} {sw.ElapsedMilliseconds} ms, {t.Length} characters)"); return t.Trim() == "" ? null : t;
             }
@@ -333,7 +336,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
                     var body = new JsonObject { ["systemInstruction"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = rules }) }, ["contents"] = new JsonArray(new JsonObject { ["role"] = "user", ["parts"] = parts }), ["generationConfig"] = new JsonObject { ["maxOutputTokens"] = 9000, ["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "minimal" } } };
                     using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(9000);
                     using var req = new HttpRequestMessage(HttpMethod.Post, $"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse") { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") }; req.Headers.Add("x-goog-api-key", k);
-                    using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, limit.Token); if (!res.IsSuccessStatusCode) { Trace?.Invoke($"  (planner {model} {(int)res.StatusCode})"); continue; }
+                    Meter.Count(Meter.Ask.Plan); using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, limit.Token); if (!res.IsSuccessStatusCode) { Trace?.Invoke($"  (planner {model} {(int)res.StatusCode})"); continue; }
                     using var r = new StreamReader(await res.Content.ReadAsStreamAsync(limit.Token));
                     while (await r.ReadLineAsync(limit.Token) is { } line)
                     {
@@ -367,7 +370,7 @@ sealed class Brain(HttpClient http, Func<string?> key, Groq groq) : IDisposable
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(9000);
                 using var req = new HttpRequestMessage(HttpMethod.Post, $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-                req.Headers.Add("x-goog-api-key", k); using var res = await http.SendAsync(req, limit.Token); code = (int)res.StatusCode;
+                req.Headers.Add("x-goog-api-key", k); Meter.Count(Meter.Ask.Backup); using var res = await http.SendAsync(req, limit.Token); code = (int)res.StatusCode;
                 if (!res.IsSuccessStatusCode) continue;
                 var j = JsonNode.Parse(await res.Content.ReadAsStringAsync(limit.Token));
                 var t = string.Concat(j?["candidates"]?[0]?["content"]?["parts"]?.AsArray().Select(p => p?["text"]?.GetValue<string>()) ?? []);
