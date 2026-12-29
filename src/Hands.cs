@@ -46,7 +46,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     sealed class Stop(string why) : Exception(why);
     static Stop No(string why) => new(why);
 
-    public void Fresh() { failed.Clear(); told.Clear(); Confirmed = false; Finished = Question = null; pointing = 0; Now = eyes.Look(); Visit(); work = Now.Hwnd; seen = Native.UserEdits; }
+    public void Fresh() { failed.Clear(); told.Clear(); Confirmed = false; Shortfall = null; Finished = Question = null; pointing = 0; Now = eyes.Look(); Visit(); work = Now.Hwnd; seen = Native.UserEdits; }
 
     /// <summary>
     /// The window this task is happening in. If the person clicks over to something else, Glide goes back to its own window when they pause,
@@ -108,7 +108,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
     public Action<string, Snap>? Early; Action<Snap>? early; string? steer() => Interrupt();
 
     // Exact shapes only. Any other line after "type" is more of the text being typed, so a poem cannot turn into clicks.
-    [GeneratedRegex(@"^(enter|look|read|wait|copy|redraw|(copy|redraw|wait|find|note|ask|done|open|go|switch|draw|play|say|watch|back|style|arrow|box) \S.*|clear|(click|double|right|type|set|point|scroll) (#?\d|[""\u201c]).*|clickat \d.*|drag \d.*|scroll (up|down).*|key [\w+=,./;\[\]`-]+)$")] private static partial Regex Shape();
+    [GeneratedRegex(@"^(enter|look|read|wait|copy|redraw|pause|resume|(copy|redraw|wait|find|note|ask|done|open|go|switch|draw|play|say|watch|back|style|arrow|box) \S.*|clear|(click|double|right|type|set|point|scroll) (#?\d|[""\u201c]).*|clickat \d.*|drag \d.*|scroll (up|down).*|key [\w+=,./;\[\]`-]+)$")] private static partial Regex Shape();
     [GeneratedRegex(@"^type (#?\d+|[""\u201c][^""\u201d]+[""\u201d]) ")] private static partial Regex TypeLine();
     public static List<string> Split(string lines)
     {
@@ -168,6 +168,7 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
             case "enter": return await Enter(last, ct);
             case "key": return await Key(arg, last, ct);
             case "scroll": return await Scroll(arg, ct);
+            case "pause" or "resume": return await Player2(verb == "pause", ct);
             case "wait" when arg.Trim('"').Equals("user", StringComparison.OrdinalIgnoreCase): return await TheirTurn(ct);
             case "wait": return await Wait(arg, ct);
             case "find": return Find(arg);
@@ -427,6 +428,27 @@ sealed partial class Hands(Eyes eyes, Guard guard, IStage stage, Apps apps)
         return await Settle(before, last ? 1200 : 700, ct) ? "ok" : "pressed, nothing visible changed yet";
     }
 
+    [GeneratedRegex(@"^(pause|play|resume)( video| audio| track| music)?( \(\w\)| keyboard shortcut \w)?$", RegexOptions.IgnoreCase)] private static partial Regex PlayerButton();
+    /// <summary>Pause and play share one button, so pressing it blindly can undo itself. This looks at what the button offers, and again afterwards.</summary>
+    async Task<string> Player2(bool pause, CancellationToken ct)
+    {
+        Active(); stage.Status(pause ? "Pausing" : "Playing"); var sw = Stopwatch.StartNew(); int pressed = 0; bool seen = false;
+        while (sw.ElapsedMilliseconds < 7000)
+        {
+            ct.ThrowIfCancellationRequested(); if (Interrupt() != null) return "interrupted"; Now = eyes.Look();
+            var b = Now.Nodes.Where(n => n.Role == "button" && n.Enabled && PlayerButton().IsMatch(n.Name)).ToList();
+            if (b.Count == 0) { await Task.Delay(120, ct); continue; } seen = true; var n = b.OrderBy(x => x.Off ? 1 : 0).First(); bool playing = n.Name.StartsWith("pause", StringComparison.OrdinalIgnoreCase);
+            if (playing != pause)
+            {
+                // Players start and stop a moment late, so the state has to hold.
+                await Task.Delay(450, ct); Now = eyes.Look(); if (Now.Nodes.Where(x => x.Role == "button" && PlayerButton().IsMatch(x.Name)).Any(x => x.Name.StartsWith("pause", StringComparison.OrdinalIgnoreCase)) == pause) continue;
+                return pause ? "ok, it is paused: the button offers Play" : "ok, it is playing: the button offers Pause";
+            }
+            if (pressed++ >= 3) break; if (!eyes.Pattern(n, "invoke")) { var (x, y) = n.Center; if (n.Off || !eyes.Hits(n, x, y)) throw No("something is covering the player's button"); Native.Mouse(x, y); }
+            var t = Stopwatch.StartNew(); while (t.ElapsedMilliseconds < 1100 && (eyes.Refresh(n)?.Name ?? "") == n.Name) await Task.Delay(50, ct);
+        }
+        throw No(seen ? "the player did not change" : "no player with a pause or play button on this page");
+    }
     async Task<string> Key(string arg, bool last, CancellationToken ct)
     {
         Active(); var combo = arg.Split(' ', 2)[0].ToLowerInvariant();

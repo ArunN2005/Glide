@@ -16,6 +16,8 @@ sealed partial class Hands
     int pointing;
     /// <summary>The last step checked its own result by looking at the screen, so its word counts for more than the page's text.</summary>
     public bool Confirmed;
+    /// <summary>Something was finished but came out badly. The user is told exactly that, whatever the model would say.</summary>
+    public string? Shortfall;
 
     void Visit() { if (!Now.Outside && !Now.Secret) Past.Visit(Now, eyes.Address(Now)); }
 
@@ -100,6 +102,13 @@ sealed partial class Hands
         var l = new List<Art.Paint>();
         foreach (var n in Now.Nodes.Where(n => n.Interactive && !n.Off && n.R.W is > 6 and < 90 && n.R.H is > 6 and < 90)) if (Art.Names.TryGetValue(Regex.Replace(n.Name, @"(?i)^(colou?r|swatch)[: ]+|\s+colou?r$", "").Trim(), out var c)) l.Add(new(n.Name.ToLowerInvariant(), Real(f, n.R, c), n, n.Center.X, n.Center.Y));
         if (l.Count >= 4) return l; l.Clear();
+        // Swatches named by their colour code. Drawing sites keep a second set for fills, which would turn every line into a blob: only the row of the pen counts.
+        var coded = Now.Nodes.Where(n => n.Interactive && !n.Off && Regex.IsMatch(n.Name, "^#[0-9a-fA-F]{6}$") && n.R.W is > 6 and < 90).ToList();
+        if (coded.Count > 0)
+        {
+            var pen = Now.Nodes.FirstOrDefault(n => !n.Off && Regex.IsMatch(n.Name, "(?i)^(stroke|pen|line|outline)( colou?r)?$") && coded.Any(c => Math.Abs(c.Center.Y - n.Center.Y) < 14)); int row = pen?.Center.Y ?? coded.Min(n => n.Center.Y);
+            l.AddRange(coded.Where(n => Math.Abs(n.Center.Y - row) < 14).Select(n => new Art.Paint("", Frame.Parse(n.Name), n, n.Center.X, n.Center.Y)).DistinctBy(p => p.Rgb)); if (l.Count >= 3) return l; l.Clear();
+        }
         // No names to go by: look for a set of small flat squares or dots of equal size, which is what a palette looks like.
         var bg = f.Ground(0, 0, f.W, f.H); var spots = new List<Frame.Blob>(); var tried = new HashSet<uint>();
         for (int y = 4; y < f.H; y += 9) for (int x = 4; x < f.W; x += 9)
@@ -127,38 +136,42 @@ sealed partial class Hands
         if (vh > 1400) { int cut = (int)((area.H - area.W * 1.4) / 2); area.T += cut; area.B -= cut; vh = 1400; } else if (vh < 420) { int cut = (int)((area.W - area.H / .42) / 2); area.L += cut; area.R -= cut; vh = 420; }
         var gauge = size == null ? [] : await Gauge(size, Zoom(), ct); // after the look at the canvas: Paint shows the new size in the middle of it
         // The plan arrives shape by shape, and each shape is drawn as soon as it is known.
-        var plan = System.Threading.Channels.Channel.CreateUnbounded<string>(); Exception? trouble = null; double first = 0; int shapes = 0, count = 0; using var quit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var plan = System.Threading.Channels.Channel.CreateUnbounded<string>(); Exception? trouble = null; double first = 0; int shapes = 0, count = 0; var laid = new List<Art.Stroke>(); double yours = 0, planned = 0, tint = 0, sizing = 0; bool fine = size == null && Eyes.IsBrowser(Now.App); using var quit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var planner = Task.Run(async () =>
         {
             try { if (what.StartsWith('<')) plan.Writer.TryWrite(what); else { var text = ""; var done = new List<string>(); await Sketch(Art.Brief(vw, vh, colours, size != null), "Draw: " + what, t => { text += t; foreach (var e in Art.Take(ref text)) { if (first == 0) first = sw.Elapsed.TotalSeconds; plan.Writer.TryWrite(e); done.Add(e); } }, quit.Token);
                 // Now and then a plan stops before the main thing is in it. Ask once for the rest.
                 if (done.Count < 9) { text = ""; await Sketch(Art.Brief(vw, vh, colours, size != null), $"Draw: {what}\nThese shapes are already drawn:\n{string.Join('\n', done)}\nReply with only the shapes that are still missing, on top of these. If nothing is missing reply with nothing.", t => { text += t; foreach (var e in Art.Take(ref text)) plan.Writer.TryWrite(e); }, quit.Token); } } }
-            catch (Exception e) when (e is BrainException or OperationCanceledException) { trouble = e; } finally { plan.Writer.TryComplete(); }
+            catch (Exception e) when (e is BrainException or OperationCanceledException) { trouble = e; } finally { planned = sw.Elapsed.TotalSeconds; plan.Writer.TryComplete(); }
         });
         Active(); stage.Through(true); stage.Status("Drawing " + Eyes.Clip(what, 36)); uint? held = null; double wide = -1; bool tested = false; Native.timeBeginPeriod(1);
         try
         {
-            await foreach (var shape in plan.Reader.ReadAllAsync(ct)) { shapes++; foreach (var s in Art.Plan(shape, vw, vh, area, colours, size != null ? null : 5))
+            await foreach (var shape in plan.Reader.ReadAllAsync(ct)) { shapes++; foreach (var s in fine ? Art.Plan(shape, vw, vh, area, colours, 5).SelectMany(Art.Corners) : Art.Plan(shape, vw, vh, area, colours, size != null ? null : 5))
             {
                 count++;
                 ct.ThrowIfCancellationRequested(); if (Interrupt() != null) return "stopped part way through the drawing: the user has a new instruction";
-                if (Native.UserIdle < 300) { stage.Status("Waiting while you take over"); while (Native.UserIdle < 900) await Task.Delay(50, ct); Native.Activate(h); stage.Status("Drawing " + Eyes.Clip(what, 36)); }
+                if (Native.UserIdle < 300) { var w = Stopwatch.StartNew(); stage.Status("Waiting while you take over"); while (Native.UserIdle < 900) await Task.Delay(50, ct); Native.Activate(h); stage.Status("Drawing " + Eyes.Clip(what, 36)); yours += w.Elapsed.TotalSeconds; }
                 if (Native.GetForegroundWindow() != h) { Native.Activate(h); await Task.Delay(60, ct); if (Native.GetForegroundWindow() != h) throw No("the drawing window went away"); }
-                if (colours.Count > 0 && held != s.Color) { var c = colours.First(p => p.Rgb == s.Color); if (c.Node == null || !eyes.Pattern(c.Node, "invoke")) { Native.Snap(c.X, c.Y); await Task.Delay(35, ct); } else await Task.Delay(12, ct); held = s.Color; }
-                if (size != null && Math.Abs(wide - s.Width) > Math.Max(1, s.Width * .12)) { await Task.Delay(18, ct); Wide(size, s.Width, gauge); wide = s.Width; await Task.Delay(22, ct); }
-                if (!tested) { f.Grab(); f.Remember(); }
-                await Task.Run(() => Sweep(s.Points, ct), ct);
-                if (!tested && s.Color != 0xFFFFFF) { tested = true; await Task.Delay(120, ct); f.Grab(); if (f.Changed(24, 0, 0, f.W, f.H, 12).Count == 0) throw No("nothing appeared on the canvas. Choose a brush or pencil tool first, or click into the drawing area"); }
+                var lap = Stopwatch.StartNew();
+                if (colours.Count > 0 && held != s.Color) { var c = colours.First(p => p.Rgb == s.Color); if (c.Node == null || !eyes.Pattern(c.Node, "invoke")) { Native.Snap(c.X, c.Y); await Task.Delay(35, ct); } else await Task.Delay(12, ct); held = s.Color; tint += lap.Elapsed.TotalSeconds; lap.Restart(); }
+                if (size != null && Math.Abs(wide - s.Width) > Math.Max(1, s.Width * .12)) { await Task.Delay(18, ct); Wide(size, s.Width, gauge); wide = s.Width; await Task.Delay(22, ct); sizing += lap.Elapsed.TotalSeconds; }
+                bool plain = true; if (!tested) { f.Grab(); f.Remember(); plain = s.Points.Any(q => Frame.Far(f[(int)q.X - f.Area.L, (int)q.Y - f.Area.T], s.Color) > 40); } // blue on blue proves nothing
+                await Task.Run(() => Sweep(s.Points, ct, fine ? 26 : 90), ct); laid.Add(s);
+                if (!tested && plain && s.Color != 0xFFFFFF) { tested = true; await Task.Delay(120, ct); f.Grab(); if (f.Changed(24, 0, 0, f.W, f.H, 12).Count == 0) throw No("nothing appeared on the canvas. Choose a brush or pencil tool first, or click into the drawing area"); }
             } }
         }
         finally { quit.Cancel(); Native.Button(false); Native.timeEndPeriod(1); stage.Through(false); }
         await planner; if (count == 0) throw trouble is BrainException b2 ? b2 : No("could not plan that drawing, try describing it differently");
-        Trace?.Invoke($"  (drawing: {shapes} shapes, {count} strokes, {colours.Count} colours, area {area.W}x{area.H}, first shape known after {first:0.0} s, finished after {sw.Elapsed.TotalSeconds:0.0} s)");
+        Trace?.Invoke($"  (drawing: {shapes} shapes, {count} strokes, {colours.Count} colours, area {area.W}x{area.H}, first shape known after {first:0.0} s, whole plan after {planned:0.0} s, user had the mouse {yours:0.0} s, colours {tint:0.0} s, brush sizes {sizing:0.0} s, finished after {sw.Elapsed.TotalSeconds:0.0} s)");
+        // Look at the canvas before calling it done: is the ink where it was meant to be, and nowhere else?
+        await Aside(h, ct); f.Grab(); var (there, stray) = Art.Compare(f, laid); Trace?.Invoke($"  (looked: {there * 100:0}% of it is there, {stray * 100:0}% stray)");
+        if (there < .62 || stray > .6) { Now = eyes.Look(); Shortfall = $"I drew it, but it came out distorted here: only about {there * 100:0}% looks the way I planned. Paint usually gives a much better result."; return "the drawing came out distorted"; }
         Confirmed = true; Now = eyes.Look(); return $"ok, the drawing is finished: {Eyes.Clip(what, 120)}";
     }
     /// <summary>One stroke at a pace programs can follow. Long straight runs need only their ends; curves get every point.</summary>
     public static double PointMs = 2.2;
-    static void Sweep(List<System.Windows.Point> p, CancellationToken ct)
+    static void Sweep(List<System.Windows.Point> p, CancellationToken ct, double stride = 90)
     {
         void Rest(double ms) { var t = Stopwatch.GetTimestamp(); while (true) { double left = ms - Stopwatch.GetElapsedTime(t).TotalMilliseconds; if (left <= 0) return; if (left > 2) Thread.Sleep(1); else Thread.SpinWait(40); } }
         Native.Glide(p[0].X, p[0].Y); Rest(5); Native.Button(true); Rest(4);
@@ -168,8 +181,9 @@ sealed partial class Hands
             for (int i = 1; i < p.Count; i++)
             {
                 ct.ThrowIfCancellationRequested(); var d = p[i] - at; double len = d.Length; if (len < 1.2 && i < p.Count - 1) continue;
-                int parts = Math.Max(1, (int)Math.Ceiling(len / 90)); for (int j = 1; j <= parts; j++) { Native.Glide(at.X + d.X * j / parts, at.Y + d.Y * j / parts); Rest(PointMs); } at = p[i];
+                int parts = Math.Max(1, (int)Math.Ceiling(len / stride)); for (int j = 1; j <= parts; j++) { Native.Glide(at.X + d.X * j / parts, at.Y + d.Y * j / parts); Rest(PointMs); } at = p[i];
             }
+            if (stride < 60) { for (int i = 0; i < 4; i++) { Native.Glide(at.X + i % 2, at.Y); Rest(7); } } // smoothed lines trail behind the pointer: let them arrive
             Rest(4);
         }
         finally { Native.Button(false); Rest(3); }

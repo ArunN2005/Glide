@@ -30,7 +30,7 @@ static class Program
         if (args[0] == "--store-key") { Console.WriteLine(Native.SaveKey(Console.ReadLine()!.Trim(), args[1]) ? "saved" : "failed"); return 0; }
         if (args[0] == "--try-keys") { int n = Native.TakeKeys(args[1], "Trial"); bool ok = Native.LoadKey("GeminiTrial") != null && Native.LoadKey("GeminiTrial") == Native.LoadKey(); Native.SaveKey("", "GeminiTrial"); Native.SaveKey("", "GroqTrial"); Console.WriteLine($"{n} keys taken, match {ok}, file left {File.Exists(args[1])}"); return 0; } // tests only
         if (args[0] == "--timings") { Console.WriteLine(Meter.Report()); return 0; }
-        if (args[0] == "--selftest") { Sensitive.SelfTest(); Private.SelfTest(); return 0; }
+        if (args[0] == "--selftest") { Sensitive.SelfTest(); Private.SelfTest(); Agent.SelfTest(); return 0; }
         var tells = opt("--marks") != null ? new Tells(new Eyes()) : null; var core = new Core(opt("--person") == "approve" ? new Approves() : tells ?? (IStage)new Quiet()); if (opt("--scope") is { } sc) core.Eyes.Scope = new Regex(sc); if (opt("--engine") == "groq") core.Brain.UseGroq = true;
         if (opt("--prove") is { } cases)
         {

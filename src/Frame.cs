@@ -54,6 +54,7 @@ sealed unsafe class Frame : IDisposable
         return top;
     }
     public void Remember() { last ??= new uint[W * H]; new ReadOnlySpan<uint>(px, W * H).CopyTo(last); }
+    public bool Moved(int x, int y, int tol) => last != null && Far(px[y * W + x], last[y * W + x]) > tol;
     public bool HasLast => last != null;
 
     public List<Blob> Like(uint c, int tol, int l, int t, int r, int b, int min) => Join(l, t, r, b, min, (x, y) => Far(px[y * W + x], c) <= tol);

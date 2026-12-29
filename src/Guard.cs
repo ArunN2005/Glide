@@ -97,8 +97,8 @@ sealed partial class Guard(HttpClient http, Func<string?> key)
                     ["type"] = "noul", ["instructions"] = "Is every part of the request really finished, and is the claim supported by the actions and the screen?",
                     ["criteria"] = new JsonObject
                     {
-                        ["true_description"] = "The actions and screen show each requested part happened, or the request was a question and the claim answers it consistently with the screen or common knowledge.",
-                        ["false_description"] = "Some requested part has no supporting action or evidence, happened to the wrong item, the claim admits failure, or the screen contradicts the claim.",
+                        ["true_description"] = "The actions and screen show each requested part happened, or the request was a question and the claim states the answer, consistent with the screen or common knowledge. A request to search is finished once the results are shown.",
+                        ["false_description"] = "Some requested part has no supporting action or evidence, happened to the wrong item, the claim admits failure, the user wanted a result or answer and the claim does not state it, or the screen contradicts the claim. A button offering Pause means it is still playing; one offering Play or Resume means it is paused.",
                     },
                 },
             },

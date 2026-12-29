@@ -88,7 +88,9 @@ sealed partial class Hands
             }
         }
         finally { Native.Button(false); Native.timeEndPeriod(1); stage.Through(false); }
-        if (stopped != null) return stopped; Confirmed = true; Now = eyes.Look(h); return "ok, the picture is copied onto the canvas";
+        if (stopped != null) return stopped; Confirmed = true; Now = eyes.Look(h);
+        if (match < 75 && wrong > .3) { Confirmed = false; Shortfall = "I tried to copy the picture, but it did not come out right on this canvas. Paint works best for this."; return "the copy came out badly"; }
+        return "ok, the picture is copied onto the canvas";
 
         // What is really on the canvas now, at the size of the plan. The pointer steps aside first.
         uint[] Look2() { Native.SetCursorPos(area.L + w / 2, Math.Max(field.T + 4, Native.Bounds(h).T + 12)); Thread.Sleep(220); using var g = new Frame(area); g.Grab(); return Frame.Scale(g.Pixels(), g.W, g.H, gw, gh); }

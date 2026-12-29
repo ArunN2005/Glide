@@ -78,6 +78,34 @@ static partial class Art
         }
         return all;
     }
+    /// <summary>Drawing sites smooth every line, which rounds off corners. Lifting the pen at a sharp corner keeps it.</summary>
+    public static IEnumerable<Stroke> Corners(Stroke s)
+    {
+        var run = new List<Point> { s.Points[0] };
+        for (int i = 1; i < s.Points.Count; i++) { run.Add(s.Points[i]); if (i + 1 >= s.Points.Count) break; var a = s.Points[i] - s.Points[i - 1]; var b = s.Points[i + 1] - s.Points[i]; if (a.Length > 9 && b.Length > 9 && Math.Abs(System.Windows.Vector.AngleBetween(a, b)) > 48) { yield return s with { Points = run }; run = [s.Points[i]]; } }
+        yield return s with { Points = run };
+    }
+    /// <summary>Compares the canvas with the strokes that were meant to be on it: the share that is there, and how much ink landed elsewhere. A few pixels either way do not count.</summary>
+    public static (double There, double Stray) Compare(Frame f, List<Stroke> laid)
+    {
+        using var bmp = new System.Drawing.Bitmap(f.W, f.H, System.Drawing.Imaging.PixelFormat.Format32bppArgb); using (var g = System.Drawing.Graphics.FromImage(bmp))
+        {
+            foreach (var s in laid)
+            {
+                using var pen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(255, (int)(s.Color >> 16 & 255), (int)(s.Color >> 8 & 255), (int)(s.Color & 255)), (float)s.Width) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round };
+                var p = s.Points.Select(q => new System.Drawing.PointF((float)(q.X - f.Area.L), (float)(q.Y - f.Area.T))).ToList(); if (p.Count == 1) p.Add(new(p[0].X + .6f, p[0].Y)); g.DrawLines(pen, p.ToArray());
+            }
+        }
+        var d = bmp.LockBits(new(0, 0, f.W, f.H), System.Drawing.Imaging.ImageLockMode.ReadOnly, bmp.PixelFormat); var want = new int[f.W * f.H]; System.Runtime.InteropServices.Marshal.Copy(d.Scan0, want, 0, want.Length); bmp.UnlockBits(d);
+        const int r = 6; int ink = 0, hit = 0, stray = 0, l = Math.Max(r, (int)(laid.Min(s => s.Points.Min(p => p.X)) - f.Area.L) - 50), t = Math.Max(r, (int)(laid.Min(s => s.Points.Min(p => p.Y)) - f.Area.T) - 50), rr = Math.Min(f.W - r, (int)(laid.Max(s => s.Points.Max(p => p.X)) - f.Area.L) + 50), b = Math.Min(f.H - r, (int)(laid.Max(s => s.Points.Max(p => p.Y)) - f.Area.T) + 50);
+        for (int y = t; y < b; y += 3) for (int x = l; x < rr; x += 3)
+            {
+                int w = want[y * f.W + x]; bool wants = (uint)w >> 24 > 128;
+                if (wants) { ink++; for (int v = -r; v <= r && wants; v += 2) for (int u = -r; u <= r; u += 2) if (Frame.Far(f[x + u, y + v], (uint)w & 0xFFFFFF) < 70) { hit++; wants = false; break; } }
+                else if (f.Moved(x, y, 40)) { bool near = false; for (int v = -r; v <= r && !near; v += 3) for (int u = -r; u <= r; u += 3) if ((uint)want[(y + v) * f.W + x + u] >> 24 > 128) { near = true; break; } if (!near) stray++; }
+            }
+        return ink == 0 ? (1, 0) : (hit / (double)ink, stray / (double)ink);
+    }
     static double Bristle(double m) => m < 60 ? Math.Max(3, m / 2.8) : Math.Clamp(m / 7, 14, 42);
     static List<List<Point>> Contours(PathGeometry g)
     {

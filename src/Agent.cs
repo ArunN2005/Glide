@@ -1,11 +1,12 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 namespace Glide;
 
 sealed record Outcome(string Text, bool Ok, bool Asking, double Seconds, int Steps, double ThinkMs);
 
 /// <summary>The task loop: see, think, act, see again. New instructions can arrive at any moment and redirect it.</summary>
-sealed class Agent(Core core, IStage stage)
+sealed partial class Agent(Core core, IStage stage)
 {
     readonly Hands hands = core.Hands; readonly Brain brain = core.Brain; CancellationTokenSource? run; string? steer; readonly SemaphoreSlim gate = new(1, 1); Snap? sent;
     public bool Busy => run != null; public Action<string>? Trace; string aside = "";
@@ -14,6 +15,16 @@ sealed class Agent(Core core, IStage stage)
     static readonly bool Shortcuts = Environment.GetEnvironmentVariable("GLIDE_NOINSTANT") != "1", Early = Environment.GetEnvironmentVariable("GLIDE_NOEARLY") != "1";
     /// <summary>How sure the checker must be to end a task before the model says so. Much stricter than for a claim the model makes itself.</summary>
     const double Sure = .9; public const string Finished = "Everything requested is done, and the user did not ask to be told or shown anything.";
+
+    /// <summary>The user wants to be told something, so "Done." is never an ending.</summary>
+    [GeneratedRegex(@"\?|\b(what|which|who|whose|when|where|why|how (much|many|long|far|old|big|tall|often)|tell me|let me know|work out|calculate|compute|find out|figure out|solve|count|compare|convert|translate|summari[sz]e|percent|plus|minus|times|divided by)\b|\d\s*[-+*/x×÷%^]\s*\d", RegexOptions.IgnoreCase)] private static partial Regex Asks();
+    [GeneratedRegex(@"^\W*(i('m| am| have|'ve)? )?(all |it'?s )?(done|finished|completed?|ok(ay)?|ready)( (it|that|this|the task|as requested|for you))*\W*$", RegexOptions.IgnoreCase)] private static partial Regex Bare();
+    public static void SelfTest()
+    {
+        int bad = 0; foreach (var (t, w) in new[] { ("open Calculator and work out 347 times 89", true), ("find 18 percent of 2450", true), ("12*7", true), ("which book is cheapest", true), ("open the travel section", false), ("pause it", false), ("draw a cat in Paint", false), ("go to page 3 of the stories", false) }) if (Asks().IsMatch(t) != w) { bad++; Console.WriteLine("FAIL asks: " + t); }
+        foreach (var (t, w) in new[] { ("Done.", true), ("I have completed it.", true), ("All done!", true), ("30,883", false), ("Done: 441", false), ("It is ready at 5 pm", false) }) if (Bare().IsMatch(t) != w) { bad++; Console.WriteLine("FAIL bare: " + t); }
+        Console.WriteLine($"endings {14 - bad}/14");
+    }
 
     public void Stop() { steer = null; run?.Cancel(); }
     /// <summary>Redirects a running task instead of restarting it.</summary>
@@ -91,10 +102,13 @@ sealed class Agent(Core core, IStage stage)
                 screenBefore = hands.Now.Hash;
                 var log = Private.Clean(await hands.Run(lines, ct));
                 did.AppendLine(log);
+                if (hands.Shortfall is { } sorry && steer == null) { hands.Shortfall = null; await brain.Close("The user was told it came out badly."); return End(sorry, false); }
+                bool asks = Asks().IsMatch(hands.Goal);
+                if (asks && steer == null && hands.Finished is { } empty && Bare().IsMatch(empty) && ++doubts <= 2) { hands.Finished = null; log = "done -> REJECTED: the user cannot see the result from that. Read it from the screen and finish with done ANSWER, where ANSWER contains the actual result."; Trace?.Invoke("  (no answer given)"); }
                 if (hands.Finished is { } f && steer == null)
                 {
                     // Checked against the same settled screen while the model was answering. A doubtful result is asked again with the actual claim.
-                    double? p = null; using (meter.Time("check")) if (proof != null && proofAt == hands.Now.Hash) p = await proof; proof = null;
+                    double? p = null; using (meter.Time("check")) if (!asks && proof != null && proofAt == hands.Now.Hash) p = await proof; proof = null;
                     if (hands.Confirmed) p = 1;
                     if (p is null or <= .6) using (meter.Time("check")) p = await core.Guard.Proven((heard != null ? "(Spoken aloud. The transcript may misspell names; accept a name that sounds alike.) " : "") + hands.Goal, f, did.ToString(), Private.Clean(hands.Now.Full())); Trace?.Invoke($"  [check {p:0.00}]");
                     if (p is null or > .4) { await brain.Close("ok"); return End(f, true); }
@@ -128,7 +142,7 @@ sealed class Agent(Core core, IStage stage)
                 // The checker looks at the settled screen while the model thinks. If it is sure first, there is nothing left to ask.
                 async Task<bool> Over(Task<string> reply)
                 {
-                    if (proof == null || !log.TrimEnd().Split('\n')[^1].Contains(" -> ok")) return false;
+                    if (asks || proof == null || !log.TrimEnd().Split('\n')[^1].Contains(" -> ok")) return false;
                     var won = await Task.WhenAny(reply, proof) == proof; var p = won ? await proof : null;
                     Trace?.Invoke(won ? $"  (checker first, {p:0.00} after {proving.ElapsedMilliseconds} ms)" : $"  (model first, {proving.ElapsedMilliseconds} ms)");
                     if (!Early || p is not >= Sure || steer != null || reply.IsCompleted) return false;
