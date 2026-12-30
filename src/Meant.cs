@@ -106,6 +106,8 @@ static partial class Meant
     [GeneratedRegex(@"(?:[,:;–-]|\.\.\.|…|\b(?:and|or|then|but|the|a|an|my|to|for|with|about|of|in|on|from|into|by|called|named|saying|say|that says|search for|open|play|type|find|actually|i mean|because|if|when|until|also))[\s.]*$", I)] private static partial Regex Dangles();
     /// <summary>"No, open the other": it takes the place of what was just said and is never the rest of it.</summary>
     public static bool Corrects(string said) => Lead().Match(said.Trim()) is { Success: true } m && m.Groups["fix"].Success && m.Length < said.Trim().Length;
+    /// <summary>The request without the "no" or "actually" before it. With nothing running there is nothing to correct.</summary>
+    public static string Bare(string said) => Corrects(said) ? said.Trim()[Lead().Match(said.Trim()).Length..].Trim() : said;
     public static bool Unfinished(string said) => Dangles().IsMatch(said.Trim()) && !Regex.IsMatch(said, @"[!?]\s*$");
 
     public static void SelfTest()
@@ -134,6 +136,7 @@ static partial class Meant
         Console.WriteLine($"who was meant {c.Length - bad}/{c.Length}");
         (string Say, bool Open)[] u = [("open the article about", true), ("search for", true), ("reply to Sam and say,", true), ("play Dark and", true), ("open YouTube", false), ("what is this?", false), ("scroll down", false), ("turn it on", true)]; int off = 0; foreach (var (say, want) in u) if (Unfinished(say) != want) { off++; Console.WriteLine($"FAIL unfinished: \"{say}\""); }
         (string Say, bool Fix)[] f = [("no, open Silo", true), ("actually make it blue", true), ("coffee", false), ("and pause it", false), ("no", false), ("November rain", false)]; foreach (var (say, want) in f) if (Corrects(say) != want) { off++; Console.WriteLine($"FAIL corrects: \"{say}\""); }
+        if (Bare("no, click Silo (2023)") != "click Silo (2023)" || Bare("open YouTube") != "open YouTube" || Bare("no") != "no") { off++; Console.WriteLine("FAIL bare request"); }
         Console.WriteLine($"mid-sentence pauses {u.Length + f.Length - off}/{u.Length + f.Length}");
     }
 }

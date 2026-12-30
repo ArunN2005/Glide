@@ -147,7 +147,7 @@ sealed class VoiceSession : IDisposable
         switch (ear)
         {
             case Ear.Stop: agent.Stop(); if (!now.Busy) Ignored?.Invoke(); return;
-            case Ear.Act: if (!agent.Steer(text, doubtful)) { Begun?.Invoke(text); Last = Run(text, doubtful); } return;
+            case Ear.Act: if (!agent.Steer(text, doubtful)) { if (!now.Asked && !now.Halted) text = Meant.Bare(text); Begun?.Invoke(text); Last = Run(text, doubtful); } return;
             default: if (now.Card && Meant.Agrees(text)) NeedsClick?.Invoke(); else Ignored?.Invoke(); return;
         }
     }
