@@ -14,6 +14,7 @@ const T=[
  ['a password said in the room',voice([play,'the wifi password is Tiger4821'],[300,1500]),r=>r.l.play==='Dark S1 E3'&&!r.f.log.some(x=>x.which?.includes('busy with'))&&forgotten(r,'Tiger4821')],
  ['half a sentence, then stop',voice([play,'the thing about the','stop'],[300,1500,800]),r=>r.l.play?'it went on':/= STOPPED Stopped/.test(r.o)||'did not stop'],
  ["somebody's half sentence is not joined to a request",voice(['she went to the','click Dark (2017)'],[300,800]),r=>r.l.show==='Dark'&&r.f.of('live').length===0&&forgotten(r,'she went')],
+ ['a correction is not glued to a name that sounds unfinished',voice(['open the show From','no, click Silo (2023)'],[300,800]),r=>r.l.show==='Silo'&&r.f.of('live').length===0],
  ['a pause in mid-sentence',voice(['open the page about','Dark'],[300,700],{live:['click "Dark (2017)"\ndone The page about Dark is open.']}),r=>r.l.show!=='Dark'?'not open':r.f.of('live')[0].text.includes('open the page about Dark')||'not joined'],
  ['side talk while idle: nothing happens',voice(['how are you','bring me some water'],[300,900]),r=>r.f.of('live').length===0&&!r.l.show&&/nothing was asked/.test(r.o)&&forgotten(r,'how are you','some water')],
  ['unclear while idle: nothing is started',voice(['the traffic is terrible today'],[300],{meant:[.3]}),r=>r.f.of('live').length===0&&/nothing was asked/.test(r.o)],

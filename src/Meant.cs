@@ -104,6 +104,8 @@ static partial class Meant
 
     /// <summary>Stops where people pause to think. What follows belongs to it.</summary>
     [GeneratedRegex(@"(?:[,:;–-]|\.\.\.|…|\b(?:and|or|then|but|the|a|an|my|to|for|with|about|of|in|on|from|into|by|called|named|saying|say|that says|search for|open|play|type|find|actually|i mean|because|if|when|until|also))[\s.]*$", I)] private static partial Regex Dangles();
+    /// <summary>"No, open the other": it takes the place of what was just said and is never the rest of it.</summary>
+    public static bool Corrects(string said) => Lead().Match(said.Trim()) is { Success: true } m && m.Groups["fix"].Success && m.Length < said.Trim().Length;
     public static bool Unfinished(string said) => Dangles().IsMatch(said.Trim()) && !Regex.IsMatch(said, @"[!?]\s*$");
 
     public static void SelfTest()
@@ -131,6 +133,7 @@ static partial class Meant
         int bad = 0; foreach (var (say, m, want) in c) { var got = Judge(say, m); if (got != want) { bad++; Console.WriteLine($"FAIL meant: \"{say}\"{(m.Busy ? " (busy)" : "")} -> {got}, expected {want}"); } }
         Console.WriteLine($"who was meant {c.Length - bad}/{c.Length}");
         (string Say, bool Open)[] u = [("open the article about", true), ("search for", true), ("reply to Sam and say,", true), ("play Dark and", true), ("open YouTube", false), ("what is this?", false), ("scroll down", false), ("turn it on", true)]; int off = 0; foreach (var (say, want) in u) if (Unfinished(say) != want) { off++; Console.WriteLine($"FAIL unfinished: \"{say}\""); }
-        Console.WriteLine($"mid-sentence pauses {u.Length - off}/{u.Length}");
+        (string Say, bool Fix)[] f = [("no, open Silo", true), ("actually make it blue", true), ("coffee", false), ("and pause it", false), ("no", false), ("November rain", false)]; foreach (var (say, want) in f) if (Corrects(say) != want) { off++; Console.WriteLine($"FAIL corrects: \"{say}\""); }
+        Console.WriteLine($"mid-sentence pauses {u.Length + f.Length - off}/{u.Length + f.Length}");
     }
 }

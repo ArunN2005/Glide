@@ -120,6 +120,8 @@ sealed class VoiceSession : IDisposable
         if (!text.Any(char.IsLetterOrDigit)) { Ignored?.Invoke(); return; }
         // A stop is a stop, whatever half sentence came before it.
         if (Meant.Judge(text, agent.Now) == Ear.Stop) { lock (gate) held = ""; _ = Task.Run(() => Decide(text)); return; }
+        // A name such as "From" can sound like half a sentence. A correction that follows replaces it.
+        if (Meant.Corrects(text)) lock (gate) held = "";
         text = Whole(text); int mine; lock (gate) { held = ""; mine = turn; }
         // Talk between people is dropped here and now, so that it cannot be joined to a request that follows.
         if (Meant.Unfinished(text) && Meant.Judge(text, agent.Now) != Ear.Aside)
