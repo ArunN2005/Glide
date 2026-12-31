@@ -63,8 +63,14 @@ static unsafe class Native
     public static string Class(IntPtr h) { var s = new StringBuilder(120); GetClassName(h, s, 120); return s.ToString(); }
     public static string App(IntPtr h)
     {
-        try { using var p = Process.GetProcessById((int)Pid(h)); return p.ProcessName.ToLowerInvariant(); } catch { return ""; }
+        // Asked many times for every look at the screen, and far cheaper than opening the process.
+        uint pid = Pid(h); if (pid == 0) return ""; var ph = OpenProcess(0x1000, false, pid);
+        if (ph != IntPtr.Zero) try { var s = new StringBuilder(600); int n = 600; if (QueryFullProcessImageName(ph, 0, s, ref n)) return Path.GetFileNameWithoutExtension(s.ToString()).ToLowerInvariant(); } finally { CloseHandle(ph); }
+        try { using var p = Process.GetProcessById((int)pid); return p.ProcessName.ToLowerInvariant(); } catch { return ""; }
     }
+    [DllImport("kernel32")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, uint flags, StringBuilder name, ref int size);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string? t);
     /// <summary>Hit testing looks straight through the Windows 11 taskbar, but clicks do not.</summary>
     public static bool Clickable(int x, int y)
@@ -97,8 +103,9 @@ static unsafe class Native
         ShowWindowAsync(h, 1); Thread.Sleep(90);
         for (int i = 0; i < 3; i++)
         {
-            GetWindowRect(h, out var o); var v = Bounds(h); int l = v.L - o.L, t = v.T - o.T, r = o.R - v.R, b = o.B - v.B; SetWindowPos(h, 0, to.L - l, to.T - t, to.W + l + r, to.H + t + b, 0x0014 | 0x0040); Thread.Sleep(60);
-            v = Bounds(h); if (Math.Abs(v.L - to.L) + Math.Abs(v.R - to.R) + Math.Abs(v.T - to.T) + Math.Abs(v.B - to.B) < 8) return;
+            // 0x4000: the request is posted. Without it this call waits for the other program, for ever if that one hangs.
+            GetWindowRect(h, out var o); var v = Bounds(h); int l = v.L - o.L, t = v.T - o.T, r = o.R - v.R, b = o.B - v.B; SetWindowPos(h, 0, to.L - l, to.T - t, to.W + l + r, to.H + t + b, 0x0014 | 0x0040 | 0x4000);
+            for (int j = 0; j < 12; j++) { Thread.Sleep(25); v = Bounds(h); if (Math.Abs(v.L - to.L) + Math.Abs(v.R - to.R) + Math.Abs(v.T - to.T) + Math.Abs(v.B - to.B) < 8) return; }
         }
     }
     public static bool Small(IntPtr h) => Minimised(h);
@@ -174,7 +181,9 @@ static unsafe class Native
 
     static INPUT Key(ushort vk, bool up) => new() { type = 1, vk = vk, kflags = (up ? 2u : 0) | (vk is >= 0x21 and <= 0x2E or 0x5B ? 1u : 0) };
     static INPUT Uni(char c, bool up) => new() { type = 1, scan = c, kflags = 4u | (up ? 2u : 0) };
-    static bool Send(params INPUT[] i) => SendInput((uint)i.Length, i, sizeof(INPUT)) == i.Length;
+    /// <summary>The step on whose behalf input is sent. Once that step is cancelled or has run out of time, nothing more is pressed for it, however deep in the code it still is. Letting go of keys and buttons always works.</summary>
+    public static readonly AsyncLocal<CancellationToken> Leash = new();
+    static bool Send(params INPUT[] i) { if (Leash.Value.IsCancellationRequested && i.Any(x => x.type == 1 ? (x.kflags & 2) == 0 : (x.mflags & (2 | 8 | 0x800 | 0x1000)) != 0)) throw new OperationCanceledException(Leash.Value); return SendInput((uint)i.Length, i, sizeof(INPUT)) == i.Length; }
 
     public static bool Mouse(int x, int y, string button = "left", int times = 1)
     {

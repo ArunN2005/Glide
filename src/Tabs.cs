@@ -35,7 +35,7 @@ sealed partial class Hands
     async Task Visit(IntPtr h, string url, CancellationToken ct)
     {
         if (!Uri.TryCreate(Full(url), UriKind.Absolute, out var u) || u.UserInfo != "" || u.Scheme is not ("http" or "https")) throw No($"\"{url}\" is not a web address");
-        Native.Combo(0x11, 0x4C); Node? f = null; for (int i = 0; i < 60; i++) { f = eyes.Focused(); if (f is { Editable: true } && f.R.T - Native.Bounds(h).T < 170) break; f = null; await Task.Delay(20, ct); }
+        Native.Combo(0x11, 0x4C); Node? f = null; for (int i = 0; i < 60; i++) { f = eyes.Focused(); if (f is { Editable: true } && f.R.T - Native.Bounds(h).T < 170 * Math.Max(1, Native.Scale(f.R.L, f.R.T))) break; f = null; await Task.Delay(20, ct); }
         if (f == null || Native.GetForegroundWindow() != h) throw No("the address bar did not take focus");
         Native.Combo(0x11, 0x41); if (!await Native.Text(u.AbsoluteUri, false, false, ct)) throw No("another window came in front"); Native.Combo(0x2E); await Task.Delay(25, ct); Native.Combo(0x0D); await Task.Delay(120, ct);
     }
@@ -44,7 +44,7 @@ sealed partial class Hands
         int n = Strip(h).Count; if (Native.GetForegroundWindow() != h) throw No("another window came in front"); Native.Combo(0x11, 0x54);
         var sw = Stopwatch.StartNew(); while (sw.ElapsedMilliseconds < 1500 && Strip(h).Count <= n) await Task.Delay(15, ct);
     }
-    static bool Empty(IntPtr h) => Regex.IsMatch(Native.Title(h), @"^(new tab|untitled|about:blank|start page|speed dial)\b", RegexOptions.IgnoreCase);
+    static bool Empty(IntPtr h) => Regex.IsMatch(Native.Title(h), @"^(new tab|untitled|about:blank|start page|speed dial|neuer tab|nueva pestaña|nouvel onglet|nuova scheda|nova guia|novo separador|नया टैब|新しいタブ|新标签页|新分頁|새 탭)(?!\p{L})", RegexOptions.IgnoreCase);
 
     /// <summary>"tabs 4", "tabs a.com b.com" or "tabs 3 a.com".</summary>
     async Task<string> OpenTabs(string arg, CancellationToken ct)
@@ -168,7 +168,7 @@ sealed partial class Hands
         for (int i = 0; i < 60; i++)
         {
             await Task.Delay(40, ct); if (New() is var w && w != default) { await Task.Delay(200, ct); return w; }
-            var item = eyes.Look(h).Nodes.Where(n => n.Role == "menuitem" && n.Enabled && !n.Off).FirstOrDefault(n => Regex.IsMatch(n.Name, at == "" ? @"(?i)^move (this )?tab to (a )?(new|another) window" : @"(?i)^new window")); if (item == null) continue;
+            var item = eyes.Look(h).Nodes.Where(n => n.Role == "menuitem" && n.Enabled && !n.Off).FirstOrDefault(n => Regex.IsMatch(n.Name, at == "" ? @"(?i)^move (this )?tab to (a )?(new|another) window|(neu|nuev|nouvel|nuov|nov)\p{L}* (fenster|ventana|fenêtre|finestra|janela)|(fenster|ventana|fenêtre|finestra|janela) (neu|nuev|nouvel|nuov|nov)|नई विंडो" : @"(?i)^(new window|neues fenster|nueva ventana|ventana nueva|nouvelle fenêtre|nuova finestra|nova janela|नई विंडो)")); if (item == null) continue;
             if (at == item.Name) continue; at = item.Name; if (!eyes.Pattern(item, "invoke")) { var (a, b) = item.Center; Native.Mouse(a, b); }
         }
         Native.Combo(0x1B); throw No("this browser has no way to move a tab into its own window");

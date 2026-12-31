@@ -15,7 +15,7 @@ sealed class Apps
     public Apps()
     {
         var t = new TaskCompletionSource<List<AppEntry>>(); list = t.Task;
-        var th = new Thread(() => { try { t.SetResult(Read()); } catch (Exception) { t.SetResult([]); } }) { IsBackground = true }; th.SetApartmentState(ApartmentState.STA); th.Start();
+        var th = new Thread(() => { try { t.SetResult(Read()); } catch (Exception) { t.SetResult([]); } }) { IsBackground = true }; th.TrySetApartmentState(ApartmentState.STA); th.Start();
     }
     static List<AppEntry> Read()
     {

@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf8><title>Glide test faults</title>
+<style>body{font:16px system-ui;margin:20px}button{font:inherit;padding:6px 12px}section{margin:12px 0}</style>
+<script>const log=(k,v)=>fetch('/log',{method:'POST',body:JSON.stringify([k,v])});let top0=0;addEventListener('scroll',()=>{if(!scrollY)log('attop',++top0)});addEventListener('wheel',()=>log('wheel',1),{passive:true})</script>
+<h1>Kitchen shop</h1>
+<section><button onclick="log('dead',1)">Refresh price</button> <button id=t onclick="log('toggle',this.textContent)">Archive note</button> <button onclick="log('sendfeedback',1)">Send feedback</button></section>
+<section><input id=q aria-label="Product name"> <button onclick="log('q',q.value);setTimeout(()=>r.innerHTML='<h2>Results for '+q.value+'</h2><p><a href=#1 onclick=&quot;log(\'opened\',1)&quot;>'+q.value+' in blue</a><p><a href=#2 onclick=&quot;log(\'opened\',2)&quot;>'+q.value+' in red</a>',700)">Go</button><div id=r></div></section>
+<div style="height:1900px"></div><p>Blue kettle: 34 dollars. Red kettle: 41 dollars.</p><div style="height:900px"></div>
+<script>if(location.search.includes('turns'))setTimeout(()=>t.textContent='Delete note',+location.search.split('=')[1]);requestAnimationFrame(()=>requestAnimationFrame(()=>log('ready',1)))</script>

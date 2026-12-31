@@ -1,0 +1,6 @@
+<!doctype html><meta charset=utf8><title>Glide test ticker</title>
+<style>body{font:18px system-ui;margin:20px}button{font:inherit;padding:8px 14px}#ad{position:relative;width:200px;background:#fd8}</style>
+<script>const log=(k,v)=>fetch('/log',{method:'POST',body:JSON.stringify([k,v])});let n=0,m=0</script>
+<p>Offer ends in <b id=c>1000</b> seconds</p><button onclick="log('open',++n);s.innerHTML='<h2>Details '+n+'</h2><button>Next step</button>'.replace('Next step','Step '+'ABCDEFGHIJ'[n%10])">Show details</button> <input aria-label="Note"><div id=s></div><div id=ad>Advert</div>
+<div style="height:3000px"></div>
+<script>setInterval(()=>{c.textContent=String(+c.textContent-1);ad.style.left=(m=(m+7)%400)+'px'},60);for(let i=0;i<40;i++)document.body.insertAdjacentHTML('beforeend','<p><a href=#'+i+'>Link '+i+'</a>');requestAnimationFrame(()=>requestAnimationFrame(()=>log('ready',1)))</script>

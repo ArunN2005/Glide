@@ -5,9 +5,13 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -18,3 +22,38 @@ jobs:
       - name: Self-test
         shell: bash
         run: out/Glide/Glide.exe --selftest | tee test.txt; ! grep -q FAIL test.txt
+  # Real mouse, keyboard and browser on the runner's own desktop, and a fake AI on the same machine. No key, no real AI, no outside sites.
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: core, shard: 1/1 }
+          - { test: net, shard: 1/1 }
+          - { test: voice, shard: 1/3 }
+          - { test: voice, shard: 2/3 }
+          - { test: voice, shard: 3/3 }
+          - { test: arcade, shard: 1/1 }
+          - { test: docs, shard: 1/1 }
+          - { test: start, shard: 1/1 }
+          - { test: faults, shard: 1/3 }
+          - { test: faults, shard: 2/3 }
+          - { test: faults, shard: 3/3 }
+    name: ${{ matrix.test }} ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        run: dotnet build -c Release --nologo -v q
+      - name: Test
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: ${{ matrix.test == 'core' && 'GLIDE_OFFLINE=1' || '' }} node tests/${{ matrix.test }}.mjs

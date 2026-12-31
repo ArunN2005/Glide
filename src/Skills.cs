@@ -47,7 +47,7 @@ sealed partial class Hands
     /// <summary>Teaching: waits for the person to do the step themselves, then looks again.</summary>
     async Task<string> TheirTurn(CancellationToken ct)
     {
-        int edits = Native.UserEdits; var before = eyes.Look(); stage.Status("Your turn"); stage.Linger(125); var sw = Stopwatch.StartNew();
+        using var _ = Meter.Time("user"); int edits = Native.UserEdits; var before = eyes.Look(); stage.Status("Your turn"); stage.Linger(125); var sw = Stopwatch.StartNew();
         while (Native.UserEdits == edits && sw.Elapsed.TotalSeconds < 120) { if (Interrupt() != null) return "interrupted"; await Task.Delay(60, ct); }
         if (Native.UserEdits == edits) return "the user has not done it after two minutes"; await Task.Delay(250, ct); await Settle(before, 900, ct); seen = Native.UserEdits; work = Now.Hwnd; stage.Wipe(); pointing = 0; return "ok, the user did something, see the screen";
     }
@@ -135,12 +135,12 @@ sealed partial class Hands
         if (vh > 1400) { int cut = (int)((area.H - area.W * 1.4) / 2); area.T += cut; area.B -= cut; vh = 1400; } else if (vh < 420) { int cut = (int)((area.W - area.H / .42) / 2); area.L += cut; area.R -= cut; vh = 420; }
         var gauge = size == null ? [] : await Gauge(size, Zoom(), ct); // after the look at the canvas: Paint shows the new size in the middle of it
         // The plan arrives shape by shape, and each shape is drawn as soon as it is known.
-        var plan = System.Threading.Channels.Channel.CreateUnbounded<string>(); Exception? trouble = null; double first = 0; int shapes = 0, count = 0; var laid = new List<Art.Stroke>(); double yours = 0, planned = 0, tint = 0, sizing = 0; bool fine = size == null && Eyes.IsBrowser(Now.App); using var quit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var plan = System.Threading.Channels.Channel.CreateUnbounded<string>(); Exception? trouble = null; double first = 0; int shapes = 0, count = 0; var laid = new List<Art.Stroke>(); double yours = 0, planned = 0, tint = 0, sizing = 0; bool fine = size == null && Eyes.IsBrowser(Now.App); using var quit = CancellationTokenSource.CreateLinkedTokenSource(ct); quit.CancelAfter(45000); // what is not planned by then is left out: a finished simple picture beats an endless wait
         var planner = Task.Run(async () =>
         {
             try { if (what.StartsWith('<')) plan.Writer.TryWrite(what); else { var text = ""; var done = new List<string>(); await Sketch(Art.Brief(vw, vh, colours, size != null), "Draw: " + what, t => { text += t; foreach (var e in Art.Take(ref text)) { if (first == 0) first = sw.Elapsed.TotalSeconds; plan.Writer.TryWrite(e); done.Add(e); } }, quit.Token);
                 // Now and then a plan stops before the main thing is in it. Ask once for the rest.
-                if (done.Count < 9) { text = ""; await Sketch(Art.Brief(vw, vh, colours, size != null), $"Draw: {what}\nThese shapes are already drawn:\n{string.Join('\n', done)}\nReply with only the shapes that are still missing, on top of these. If nothing is missing reply with nothing.", t => { text += t; foreach (var e in Art.Take(ref text)) plan.Writer.TryWrite(e); }, quit.Token); } } }
+                if (done.Count < 9 && sw.Elapsed.TotalSeconds < 20) { text = ""; await Sketch(Art.Brief(vw, vh, colours, size != null), $"Draw: {what}\nThese shapes are already drawn:\n{string.Join('\n', done)}\nReply with only the shapes that are still missing, on top of these. If nothing is missing reply with nothing.", t => { text += t; foreach (var e in Art.Take(ref text)) plan.Writer.TryWrite(e); }, quit.Token); } } }
             catch (Exception e) when (e is BrainException or OperationCanceledException) { trouble = e; } finally { planned = sw.Elapsed.TotalSeconds; plan.Writer.TryComplete(); }
         });
         Active(); stage.Through(true); stage.Status("Drawing " + Eyes.Clip(what, 36)); uint? held = null; double wide = -1; bool tested = false; Native.timeBeginPeriod(1);
@@ -150,7 +150,7 @@ sealed partial class Hands
             {
                 count++;
                 ct.ThrowIfCancellationRequested(); if (Interrupt() != null) return "stopped part way through the drawing: the user has a new instruction";
-                if (Native.UserIdle < 300) { var w = Stopwatch.StartNew(); stage.Status("Waiting while you take over"); while (Native.UserIdle < 900) await Task.Delay(50, ct); Native.Activate(h); stage.Status("Drawing " + Eyes.Clip(what, 36)); yours += w.Elapsed.TotalSeconds; }
+                if (Native.UserIdle < 300) { using var _ = Meter.Time("user"); var w = Stopwatch.StartNew(); stage.Status("Waiting while you take over"); while (Native.UserIdle < 900) await Task.Delay(50, ct); Native.Activate(h); stage.Status("Drawing " + Eyes.Clip(what, 36)); yours += w.Elapsed.TotalSeconds; }
                 if (Native.GetForegroundWindow() != h) { Native.Activate(h); await Task.Delay(60, ct); if (Native.GetForegroundWindow() != h) throw No("the drawing window went away"); }
                 var lap = Stopwatch.StartNew();
                 if (colours.Count > 0 && held != s.Color) { var c = colours.First(p => p.Rgb == s.Color); if (c.Node == null || !eyes.Pattern(c.Node, "invoke")) { Native.Snap(c.X, c.Y); await Task.Delay(35, ct); } else await Task.Delay(12, ct); held = s.Color; tint += lap.Elapsed.TotalSeconds; lap.Restart(); }

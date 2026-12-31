@@ -56,7 +56,7 @@ Ask *"where do I search here?"* and Glide points instead of clicking. Marks foll
 | "tell me when the order is ready" | Watches that window in the background while you carry on |
 | "tell me when the download finishes", "remind me in 10 minutes to stretch" | Waits without using the AI |
 
-Change your mind halfway? Just say so while it works.
+Change your mind halfway? Just say so while it works. Someone else in the room? Glide keeps working while people talk, and only acts on what is meant for it. [How it listens](docs/VOICE.md)
 
 ## Get started
 
@@ -98,8 +98,8 @@ Create one at [console.groq.com](https://console.groq.com/keys). In Glide, click
 
 ## You stay in charge
 
-- **Esc twice** stops it from anywhere. Moving your mouse pauses it.
-- **It asks first** before it sends, posts, buys or deletes.
+- **Esc twice** stops it from anywhere, and so does saying "stop". Moving your mouse pauses it.
+- **It asks first** before it sends, posts, buys or deletes. Only a click allows it, never a voice.
 - **It keeps out** of banking, payment, government and password pages, terminals and password managers.
 - **Keys** are kept in Windows Credential Manager.
 
@@ -133,7 +133,9 @@ flowchart LR
 | `src/Agent.cs` | The loop: see, think, act, look again |
 | `src/Eyes.cs`, `Ocr.cs`, `Frame.cs` | Reads windows, text in pictures, and pixels |
 | `src/Hands.cs`, `Native.cs` | Mouse, keyboard and windows |
-| `src/Brain.cs`, `Groq.cs` | Talks to Gemini and Groq |
+| `src/Brain.cs`, `Groq.cs`, `Net.cs` | Talks to Gemini and Groq, with a limit on every wait |
+| `src/Voice.cs`, `Ears.cs`, `Meant.cs` | Listens, writes it down, decides who was meant |
+| `src/Proof.cs` | Checks claims and names against the screen, without AI |
 | `src/Guard.cs`, `Private.cs`, `Sensitive.cs` | Approval, filtering and off-limits pages |
 | `src/Tracer.cs`, `Copy.cs`, `Art.cs` | Copying and drawing |
 | `src/Player.cs`, `Skills.cs` | Games and bigger skills |
@@ -143,11 +145,11 @@ flowchart LR
 
 ## Tests
 
-`sh check.sh` builds, and `sh check.sh core` builds and tests. The tests drive a real browser with your real mouse, so let go of it while they run. They need Node 22 and Chrome.
+`sh check.sh` builds, and `sh check.sh core` builds and tests. The tests drive a real browser with your real mouse, so let go of it while they run. They need Node 22 and Chrome. GitHub runs the ones that need no key for every pull request, so you need not run them yourself.
 
 ## Not there yet
 
-- Number and verbal memory games still beat it.
+- Number and verbal memory games beat it so far. It now has ready-made moves for them, tried on small copies of the games only.
 - Photos come out as a painted, simplified version and take about a minute or more.
 - Free AI allowances are small. When one runs out, Glide gets slower or has to wait.
 - Instant commands understand English only.

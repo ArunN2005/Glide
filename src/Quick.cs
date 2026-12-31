@@ -26,6 +26,19 @@ static partial class Quick
 
     /// <summary>Requests about tabs alone, which need no look at the page.</summary>
     public static bool Tabs(string goal) { var g = Tidy(goal); return Many().IsMatch(g) || ToTab().IsMatch(g) || CloseIt().IsMatch(g); }
+    [GeneratedRegex(@"^(.+?)(?:\s*[,;.]\s*(?:and\s+)?(?:then|after that|afterwards|next)[\s,]+|\s+and\s+(?:then|after that)[\s,]+|\s+then\s+|,?\s+and\s+(?=(?:open|click|play|tell|show|find|read|go|write|type|scroll|select|press|search|look|draw|check|compare|summari[sz]e|pause|sort|filter|choose|pick|add|save|download|copy|work out)\b))(.+)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)] private static partial Regex Two();
+    /// <summary>"First this, then that". When the first half is simple it is done here, and the model gets only the rest: less to wait for, and less for a weaker model to muddle.</summary>
+    public static (string First, string Then)? Halves(string goal)
+    {
+        var g = Tidy(goal); if (goal.Length > 400 || !Two().IsMatch(g) || Regex.IsMatch(g, @"^(?:when|if|once|after|before|unless|until|don'?t|do not|never|tell me when|let me know)\b|\b(?:instead|unless|but not|except)\b", RegexOptions.IgnoreCase)) return null;
+        var m = Two().Match(g); return (m.Groups[1].Value.Trim(), m.Groups[2].Value.Trim());
+    }
+    /// <summary>The words of a request that is a search and nothing more. Then the results are the end of it.</summary>
+    public static string? Sought(string goal)
+    {
+        var g = Tidy(goal); Match m; var what = (m = SearchOn().Match(g)).Success ? m.Groups[1].Value : (m = SearchFor().Match(g)).Success ? m.Groups[2].Value : (m = Regex.Match(g, @"^(?:search|look up)\s+(.+)$", RegexOptions.IgnoreCase)).Success ? m.Groups[1].Value : (m = Google().Match(g)).Success ? m.Groups[1].Value : "";
+        what = what.Trim('"', '“', '”'); return what == "" || what.Length > 80 || goal.Contains('?') || g.StartsWith("look for", StringComparison.OrdinalIgnoreCase) || More().IsMatch(what) || Regex.IsMatch(what, @"^(?:the|this|my|these|all)\b.*\bfor\b", RegexOptions.IgnoreCase) || Regex.IsMatch(what, @"^(?:who|what|when|where|why|how (?:much|many|old|far|long|tall))\b", RegexOptions.IgnoreCase) ? null : what;
+    }
     static string Tidy(string goal) => Regex.Replace(Manners().Match(goal.Trim()).Groups[1].Value, @"\s+", " ").Trim();
     public static Plan? For(string goal, Snap s, Apps apps)
     {
